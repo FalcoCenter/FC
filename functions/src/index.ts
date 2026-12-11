@@ -69,7 +69,8 @@ export const createProduct = call(async request => {
       createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid, updatedAt: FieldValue.serverTimestamp()
     });
   });
-  await audit(actor, "product_created", "product", ref.id, "إضافة منتج جديد للمخزون");\n  return { productId: ref.id };
+  await audit(actor, "product_created", "product", ref.id, "إضافة منتج جديد للمخزون");
+  return { productId: ref.id };
 });
 
 export const receiveStock = call(async request => {
@@ -106,7 +107,8 @@ export const createRepairJob = call(async request => {
     createdBy: actor.uid, createdByName: actor.name, createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(), history: [{ status: "استلام الجهاز", at: new Date().toISOString(), by: actor.uid }]
   });
-  await audit(actor, "repair_created", "repair", id, "فتح طلب صيانة لجهاز " + deviceType);\n  return { jobId: id };
+  await audit(actor, "repair_created", "repair", id, "فتح طلب صيانة لجهاز " + deviceType);
+  return { jobId: id };
 });
 
 export const updateRepairStatus = call(async request => {
@@ -147,7 +149,8 @@ export const consumeRepairPart = call(async request => {
     tx.create(movement, { productId, productName: p.name, type: "repair_use", qty: -qty, unitCost, referenceType: "repair_job", referenceId: jobId, actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
     tx.update(jobRef, { partsCost: FieldValue.increment(total), totalCost: FieldValue.increment(total), updatedAt: FieldValue.serverTimestamp() });
   });
-  await audit(actor, "repair_part_consumed", "repair", jobId, "صرف قطعة غيار من المخزون: " + productId + " × " + qty);\n  return { success: true, repairPartId: partRef.id };
+  await audit(actor, "repair_part_consumed", "repair", jobId, "صرف قطعة غيار من المخزون: " + productId + " × " + qty);
+  return { success: true, repairPartId: partRef.id };
 });
 
 export const createSale = call(async request => {
@@ -179,7 +182,8 @@ export const createSale = call(async request => {
     }
     tx.create(saleRef, { source: "pos", items: normalized.map(({ref, ...v}) => v), total, paid, due: total-paid, customerName: cleanText(request.data?.customerName, 150), customerPhone: cleanText(request.data?.customerPhone, 30), employeeUid: actor.uid, employeeName: actor.name, createdAt: FieldValue.serverTimestamp() });
   });
-  await audit(actor, "sale_created", "sale", saleRef.id, "تسجيل فاتورة بيع بقيمة " + total);\n  return { saleId: saleRef.id };
+  await audit(actor, "sale_created", "sale", saleRef.id, "تسجيل فاتورة بيع بقيمة " + total);
+  return { saleId: saleRef.id };
 });
 
 export const placeStoreOrder = call(async request => {
@@ -210,7 +214,8 @@ export const placeStoreOrder = call(async request => {
     }
     tx.create(orderRef, { customerName, phone, address, items: lines.map(({ref,...v})=>v), total, status: "جديد", statusHistory: [{ status: "جديد", at: new Date().toISOString() }], trackingCode, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
   });
-  await db.collection("activityLogs").add({ actorUid: "customer", actorName: customerName, actorRole: "customer", action: "store_order_created", entityType: "store_order", entityId: orderRef.id, summary: "طلب جديد من Falco Store", createdAt: FieldValue.serverTimestamp() });\n  return { orderId: orderRef.id, trackingCode };
+  await db.collection("activityLogs").add({ actorUid: "customer", actorName: customerName, actorRole: "customer", action: "store_order_created", entityType: "store_order", entityId: orderRef.id, summary: "طلب جديد من Falco Store", createdAt: FieldValue.serverTimestamp() });
+  return { orderId: orderRef.id, trackingCode };
 });
 
 export const trackStoreOrder = call(async request => {
