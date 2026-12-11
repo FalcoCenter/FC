@@ -1,0 +1,35 @@
+name: Falco Tech platform checks
+on:
+  push:
+    branches: [falco-tech-business-platform]
+  pull_request:
+    branches: [main]
+jobs:
+  functions-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - name: Validate browser module syntax
+        working-directory: .
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for page in ["owner.html", "shop.html", "track.html"]:
+              html = Path(page).read_text(encoding="utf-8")
+              scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+              if not scripts:
+                  raise SystemExit(f"No module script found in {page}")
+              Path(f"/tmp/{page}.mjs").write_text("\\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/owner.html.mjs
+          node --check /tmp/shop.html.mjs
+          node --check /tmp/track.html.mjs
