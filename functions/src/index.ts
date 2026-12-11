@@ -48,6 +48,8 @@ export const createProduct = call(async request => {
   const actor = await allowed(["owner", "assistant_owner"])(request);
   const name = cleanText(request.data?.name);
   const sku = cleanText(request.data?.sku, 60);
+  const minQty = Number(request.data?.minQty ?? 0);
+  if (!Number.isSafeInteger(minQty) || minQty < 0) throw new HttpsError("invalid-argument", "حد التنبيه يجب أن يكون صفرًا أو عددًا صحيحًا موجبًا.");
   if (!name || !sku) throw new HttpsError("invalid-argument", "اسم المنتج والكود مطلوبان.");
   const ref = db.collection("products").doc();
   await db.runTransaction(async tx => {
@@ -56,7 +58,7 @@ export const createProduct = call(async request => {
     tx.create(ref, {
       name, sku, category: cleanText(request.data?.category, 80), description: cleanText(request.data?.description, 500),
       price: money(request.data?.price), cost: money(request.data?.cost ?? 0), qty: 0,
-      minQty: Math.max(0, Number(request.data?.minQty || 0)), active: request.data?.active !== false,
+      minQty, active: request.data?.active !== false,
       createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid, updatedAt: FieldValue.serverTimestamp()
     });
   });
@@ -380,7 +382,14 @@ export const setEmployeeRole = call(async request => {
   const actor = await allowed(["owner"])(request);
   const uid = cleanText(request.data?.uid, 128), role = cleanText(request.data?.role, 40) as Role;
   if (!uid || !["assistant_owner","sales","technician"].includes(role)) throw new HttpsError("invalid-argument", "الدور أو المستخدم غير صحيح.");
+  if (uid === actor.uid) throw new HttpsError("failed-precondition", "لا يمكنك تغيير دور حسابك بنفسك.");
   const userRef = db.doc(`users/${uid}`);
+  const target = await userRef.get();
+  if (!target.exists) throw new HttpsError("not-found", "حساب الموظف غير موجود.");
+  if (target.data()?.role === "owner") {
+    const activeOwners = await db.collection("users").where("role", "==", "owner").where("active", "==", true).get();
+    if (activeOwners.size <= 1) throw new HttpsError("failed-precondition", "لا يمكن خفض صلاحية المالك الأخير.");
+  }
   await userRef.set({ role, active: request.data?.active !== false, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid }, { merge: true });
   await getAuth().setCustomUserClaims(uid, { role });
   await audit(actor, "employee_role_updated", "user", uid, "تعديل دور الموظف إلى " + role);
