@@ -89,3 +89,29 @@ export const setEmployeeActive = onCall({ region: "europe-west1" }, async (reque
   await db.collection("auditLog").add({ actorUid: actor.uid, action: active ? "employee.enabled" : "employee.disabled", targetUid: uid, createdAt: FieldValue.serverTimestamp() });
   return { uid, active };
 });
+
+const ALLOWED_PERMISSIONS = [
+  "dashboard.read", "employees.read", "employees.manage",
+  "jobs.read", "jobs.update", "jobs.manage",
+  "sales.read", "sales.create", "sales.manage",
+  "inventory.read", "inventory.manage", "customers.read", "reports.read"
+];
+
+export const setEmployeePermissions = onCall({ region: "europe-west1" }, async (request) => {
+  const actor = await requirePermission(request, "employees.manage");
+  const uid = clean(request.data?.uid, 128);
+  const permissions = request.data?.permissions;
+  if (!uid || !Array.isArray(permissions) || permissions.some((p: unknown) => typeof p !== "string" || !ALLOWED_PERMISSIONS.includes(p))) {
+    throw new HttpsError("invalid-argument", "قائمة الصلاحيات غير صحيحة.");
+  }
+  const ref = db.collection("staff").doc(uid);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data()?.role === "owner") throw new HttpsError("not-found", "لا يمكن تعديل حساب المالك أو الحساب غير الموجود.");
+  if (actor.role !== "owner" && permissions.includes("employees.manage")) {
+    throw new HttpsError("permission-denied", "منح صلاحية إدارة الموظفين محصور بالمالك.");
+  }
+  const uniquePermissions = [...new Set(permissions as string[])];
+  await ref.update({ permissions: uniquePermissions, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid });
+  await db.collection("auditLog").add({ actorUid: actor.uid, action: "employee.permissions.updated", targetUid: uid, permissions: uniquePermissions, createdAt: FieldValue.serverTimestamp() });
+  return { uid, permissions: uniquePermissions };
+});
