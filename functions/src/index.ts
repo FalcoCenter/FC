@@ -4,7 +4,8 @@ import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { setGlobalOptions } from "firebase-functions/v2";
 
-// Firebase Functions backend for Falco Tech business operations.\ninitializeApp();
+// Firebase Functions backend for Falco Tech business operations.
+initializeApp();
 setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
 const db = getFirestore();
 
