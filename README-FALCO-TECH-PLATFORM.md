@@ -40,7 +40,13 @@ A repair part issue is a stock movement linked to the repair job, technician and
 - `getOwnerDashboard`
 - `setEmployeeRole`
 
-## Local staging preparation\n- The default Firebase CLI alias in `.firebaserc` is the isolated project `falco-center---staging`; verify this is the intended project before any deployment.\n- Local emulator ports are Auth 9099, Firestore 8080, Functions 5001 and Emulator UI 4000. Start them with `firebase emulators:start --only auth,firestore,functions`.\n- Run backend domain tests with `cd functions && npm test`. These tests cover quantity/money validation, weighted inventory valuation and allowed repair/store status transitions; they are unit tests, not a substitute for authenticated emulator end-to-end tests.\n- Bootstrap the first owner only after creating that person’s Firebase Authentication account: from `functions/`, set `GOOGLE_APPLICATION_CREDENTIALS`, `FIREBASE_PROJECT_ID=falco-center---staging`, and `OWNER_UID`, then run `node scripts/bootstrap-owner.cjs`. Never store service-account credentials in GitHub.\n\n## Important release gates
+## Local staging preparation
+- The default Firebase CLI alias in `.firebaserc` is the isolated project `falco-center---staging`; verify this is the intended project before any deployment.
+- Local emulator ports are Auth 9099, Firestore 8080, Functions 5001 and Emulator UI 4000. Start them with `firebase emulators:start --only auth,firestore,functions`.
+- Run backend domain tests with `cd functions && npm test`. These tests cover quantity/money validation, weighted inventory valuation and allowed repair/store status transitions; they are unit tests, not a substitute for authenticated emulator end-to-end tests.
+- Bootstrap the first owner only after creating that person’s Firebase Authentication account: from `functions/`, set `GOOGLE_APPLICATION_CREDENTIALS`, `FIREBASE_PROJECT_ID=falco-center---staging`, and `OWNER_UID`, then run `node scripts/bootstrap-owner.cjs`. Never store service-account credentials in GitHub.
+
+## Important release gates
 This branch is a backend foundation, not a deployed production system. Before production:
 1. Run `cd functions && npm test`; then add authenticated callable-function tests against the Auth, Firestore and Functions emulators.
 2. Add emulator tests for inventory concurrency, insufficient stock, role denial and repair cost accounting.
