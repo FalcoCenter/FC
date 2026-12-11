@@ -2,10 +2,13 @@
   "name": "falco-tech-functions",
   "private": true,
   "main": "lib/index.js",
-  "engines": { "node": "22" },
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
     "build": "tsc",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.cjs"
   },
   "dependencies": {
     "firebase-admin": "^13.0.2",
