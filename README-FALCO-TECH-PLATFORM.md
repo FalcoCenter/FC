@@ -49,3 +49,6 @@ This branch is a backend foundation, not a deployed production system. Before pr
 5. Bootstrap the first owner securely, verify metrics, then enable App Check enforcement in production.
 6. Implement FCM notifications and order cancellation/return stock compensation workflows.
 7. Do not seed demo data into production.
+
+
+Latest validation note: Functions are configured for Node.js 22; CI compiles the TypeScript before review. No production data is seeded.
