@@ -159,6 +159,7 @@ export const createSale = call(async request => {
   if (!items.length || items.length > 50) throw new HttpsError("invalid-argument", "أضف منتجات صحيحة للبيع.");
   if (new Set(items.map((x: any) => cleanText(x.productId, 120))).size !== items.length) throw new HttpsError("invalid-argument", "لا تكرر المنتج في نفس الفاتورة.");
   const saleRef = db.collection("sales").doc(nextId("SALE"));
+  let saleTotal = 0;
   await db.runTransaction(async tx => {
     let total = 0;
     const normalized: any[] = [];
@@ -173,6 +174,7 @@ export const createSale = call(async request => {
       total += unitPrice * qty;
       normalized.push({ ref, productId, name: product.name, sku: product.sku, qty, unitPrice, unitCost });
     }
+    saleTotal = total;
     const paid = money(request.data?.paid ?? total);
     if (paid > total) throw new HttpsError("invalid-argument", "المبلغ المدفوع أكبر من إجمالي الفاتورة.");
     for (const item of normalized) {
