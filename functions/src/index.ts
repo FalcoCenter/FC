@@ -79,11 +79,11 @@ export const createRepairJob = call(async request => {
   const data = request.data || {};
   const customerName = cleanText(data.customerName);
   const phone = cleanText(data.phone, 30);
-  const deviceType = cleanText(data.deviceType, 80);
-  if (!customerName || !phone || !deviceType) throw new HttpsError("invalid-argument", "بيانات العميل والجهاز مطلوبة.");
+  const deviceType = cleanText(data.deviceType, 80), serviceType = cleanText(data.serviceType, 120);
+  if (!customerName || !phone || !deviceType || !serviceType) throw new HttpsError("invalid-argument", "بيانات العميل والجهاز مطلوبة.");
   const id = nextId("REP");
   await db.collection("repairJobs").doc(id).set({
-    jobNumber: id, customerName, phone, deviceType, brand: cleanText(data.brand, 80), model: cleanText(data.model, 100),
+    jobNumber: id, customerName, phone, deviceType, serviceType, brand: cleanText(data.brand, 80), model: cleanText(data.model, 100),
     issue: cleanText(data.issue, 1500), diagnosis: "", status: "استلام الجهاز",
     estimatedCost: money(data.estimatedCost ?? 0), laborCost: 0, partsCost: 0, totalCost: 0,
     assignedTechnicianUid: cleanText(data.technicianUid, 128) || actor.uid,
@@ -192,7 +192,62 @@ export const placeStoreOrder = call(async request => {
     }
     tx.create(orderRef, { customerName, phone, address, items: lines.map(({ref,...v})=>v), total, status: "جديد", trackingCode, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
   });
-  return { orderId: orderRef.id, trackingCode, total: undefined };
+  return { orderId: orderRef.id, trackingCode };
+});
+
+export const trackStoreOrder = call(async request => {
+  const code = cleanText(request.data?.trackingCode, 20).toUpperCase();
+  const phone = cleanText(request.data?.phone, 30);
+  if (!code || !phone) throw new HttpsError("invalid-argument", "رقم التتبع والهاتف مطلوبان.");
+  const snap = await db.collection("storeOrders").where("trackingCode", "==", code).where("phone", "==", phone).limit(1).get();
+  if (snap.empty) throw new HttpsError("not-found", "لم نعثر على الطلب بهذه البيانات.");
+  const d = snap.docs[0].data();
+  return { status: d.status, createdAt: d.createdAt?.toDate?.()?.toISOString?.() || null, items: d.items, total: d.total };
+});
+
+export const trackRepairJob = call(async request => {
+  const jobId = cleanText(request.data?.jobId, 120), phone = cleanText(request.data?.phone, 30);
+  if (!jobId || !phone) throw new HttpsError("invalid-argument", "رقم الطلب والهاتف مطلوبان.");
+  const snap = await db.collection("repairJobs").doc(jobId).get();
+  if (!snap.exists || snap.data()!.phone !== phone) throw new HttpsError("not-found", "لم نعثر على طلب الصيانة بهذه البيانات.");
+  const d = snap.data()!;
+  return { jobNumber: d.jobNumber, deviceType: d.deviceType, model: d.model, status: d.status, history: d.history || [] };
+});
+
+export const fulfillStoreOrder = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "sales"])(request);
+  const orderId = cleanText(request.data?.orderId, 120), orderRef = db.collection("storeOrders").doc(orderId);
+  const saleRef = db.collection("sales").doc(nextId("SALE"));
+  await db.runTransaction(async tx => {
+    const order = await tx.get(orderRef);
+    if (!order.exists) throw new HttpsError("not-found", "طلب المتجر غير موجود.");
+    const d = order.data()!;
+    if (d.status !== "جديد" && d.status !== "قيد التجهيز") throw new HttpsError("failed-precondition", "لا يمكن تسليم هذا الطلب في حالته الحالية.");
+    tx.update(orderRef, { status: "تم التسليم", updatedAt: FieldValue.serverTimestamp(), fulfilledBy: actor.uid });
+    tx.create(saleRef, { source: "store", storeOrderId: orderId, items: d.items, total: d.total, paid: money(request.data?.paid ?? 0), due: Math.max(0, Number(d.total)-money(request.data?.paid ?? 0)), customerName: d.customerName, customerPhone: d.phone, employeeUid: actor.uid, employeeName: actor.name, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { saleId: saleRef.id };
+});
+
+export const cancelStoreOrder = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "sales"])(request);
+  const orderId = cleanText(request.data?.orderId, 120), orderRef = db.collection("storeOrders").doc(orderId);
+  await db.runTransaction(async tx => {
+    const order = await tx.get(orderRef);
+    if (!order.exists) throw new HttpsError("not-found", "طلب المتجر غير موجود.");
+    const d = order.data()!;
+    if (["تم التسليم", "ملغي"].includes(d.status)) throw new HttpsError("failed-precondition", "الطلب مسلّم أو ملغي بالفعل.");
+    for (const item of d.items || []) {
+      const productRef = db.collection("products").doc(item.productId);
+      const product = await tx.get(productRef);
+      if (!product.exists) throw new HttpsError("not-found", "منتج الطلب لم يعد موجوداً.");
+      tx.update(productRef, { qty: FieldValue.increment(Number(item.qty)), updatedAt: FieldValue.serverTimestamp() });
+      const movement = db.collection("stockMovements").doc();
+      tx.create(movement, { productId: item.productId, productName: item.name, type: "store_order_cancel_return", qty: Number(item.qty), unitCost: Number(item.unitCost || 0), referenceType: "store_order", referenceId: orderId, actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
+    }
+    tx.update(orderRef, { status: "ملغي", updatedAt: FieldValue.serverTimestamp(), cancelledBy: actor.uid });
+  });
+  return { success: true };
 });
 
 export const getOwnerDashboard = call(async request => {
@@ -214,7 +269,7 @@ export const getOwnerDashboard = call(async request => {
   const partsCost = jobRows.reduce((s,r)=>s+Number(r.partsCost||0),0);
   return {
     kpis: { salesCount: saleRows.length, salesTotal, collected: saleRows.reduce((s,r)=>s+Number(r.paid||0),0), repairCount: jobRows.length, openRepairs: jobRows.filter(r=>!["تم التسليم","ملغي"].includes(r.status)).length, partsCost, storeOrders: orderRows.length, lowStock: productRows.filter(p=>Number(p.qty||0)<=Number(p.minQty||0)).length },
-    topProducts: top(saleRows.flatMap(r=>r.items||[]).map(i=>({name:i.name,qty:i.qty})),"name"),
+    topProducts: top(saleRows.flatMap(r=>r.items||[]).map(i=>({name:i.name,qty:i.qty})),"name").map(x=>({ ...x, units: saleRows.flatMap(r=>r.items||[]).filter(i=>i.name===x.name).reduce((s,i)=>s+Number(i.qty||0),0) })),
     topDevices: top(jobRows.map(r=>({name:r.deviceType+" "+r.brand+" "+r.model})),"name"),
     topRepairTypes: top(jobRows.map(r=>({name:r.serviceType||r.issueType||r.issue})),"name"),
     recentSales: saleRows.slice(0,30), recentRepairs: jobRows.slice(0,30), products: productRows,
