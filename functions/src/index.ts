@@ -249,6 +249,7 @@ export const setStoreOrderStatus = call(async request => {
     if (["تم التسليم", "ملغي"].includes(current)) throw new HttpsError("failed-precondition", "الطلب مغلق بالفعل.");
     tx.update(ref, { status, updatedAt: FieldValue.serverTimestamp(), statusHistory: FieldValue.arrayUnion({ status, at: new Date().toISOString(), by: actor.uid, byName: actor.name }) });
   });
+  await audit(actor, "store_order_status_changed", "store_order", orderId, "تحديث حالة طلب المتجر إلى " + status);
   return { success: true };
 });
 
@@ -266,6 +267,7 @@ export const fulfillStoreOrder = call(async request => {
     tx.update(orderRef, { status: "تم التسليم", statusHistory: FieldValue.arrayUnion({ status: "تم التسليم", at: new Date().toISOString(), by: actor.uid, byName: actor.name }), updatedAt: FieldValue.serverTimestamp(), fulfilledBy: actor.uid });
     tx.create(saleRef, { source: "store", storeOrderId: orderId, items: d.items, total: d.total, paid, due: Number(d.total)-paid, customerName: d.customerName, customerPhone: d.phone, employeeUid: actor.uid, employeeName: actor.name, createdAt: FieldValue.serverTimestamp() });
   });
+  await audit(actor, "store_order_fulfilled", "store_order", orderId, "تسليم طلب متجر وإنشاء فاتورة " + saleRef.id);
   return { saleId: saleRef.id };
 });
 
@@ -291,6 +293,7 @@ export const cancelStoreOrder = call(async request => {
     }
     tx.update(orderRef, { status: "ملغي", statusHistory: FieldValue.arrayUnion({ status: "ملغي", at: new Date().toISOString(), by: actor.uid, byName: actor.name }), updatedAt: FieldValue.serverTimestamp(), cancelledBy: actor.uid });
   });
+  await audit(actor, "store_order_cancelled", "store_order", orderId, "إلغاء الطلب وإرجاع الكميات للمخزون");
   return { success: true };
 });
 
@@ -338,6 +341,7 @@ export const createEmployee = call(async request => {
   await db.doc(`users/${user.uid}`).set({ email, displayName, role, active: true, createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid });
   await getAuth().setCustomUserClaims(user.uid, { role });
   const passwordSetupLink = await getAuth().generatePasswordResetLink(email);
+  await audit(actor, "employee_created", "user", user.uid, "إنشاء حساب موظف بدور " + role);
   return { uid: user.uid, email, role, passwordSetupLink };
 });
 
@@ -352,6 +356,7 @@ export const setRepairFinancials = call(async request => {
     const partsCost = Number(snap.data()!.partsCost || 0);
     tx.update(ref, { laborCost, totalCost: partsCost + laborCost, updatedAt: FieldValue.serverTimestamp(), financialsUpdatedBy: actor.uid });
   });
+  await audit(actor, "repair_financials_updated", "repair", jobId, "تحديث أجرة العمل والتكلفة النهائية");
   return { success: true };
 });
 
@@ -368,6 +373,7 @@ export const recordRepairPayment = call(async request => {
     tx.create(paymentRef, { jobId, amount, method: cleanText(request.data?.method || "cash", 30), actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
     tx.update(jobRef, { paid: paid + amount, due: total - paid - amount, updatedAt: FieldValue.serverTimestamp() });
   });
+  await audit(actor, "repair_payment_received", "repair", jobId, "تحصيل دفعة صيانة بقيمة " + amount);
   return { paymentId: paymentRef.id };
 });
 
