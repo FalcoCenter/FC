@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d18">
+  <title>Falco Center | Business System Preview</title>
+  <link rel="stylesheet" href="assets/system.css">
+</head>
+<body>
+  <div class="demo-ribbon">نسخة تصميم تجريبية — غير متصلة ببيانات العملاء</div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#">
+        <img src="../assets/logo/logo.png" alt="Falco Center">
+        <span><b>FALCO</b><small>CENTER · BUSINESS</small></span>
+      </a>
+      <div class="profile"><div class="avatar">FC</div><div><b>مساحة الإدارة</b><small>واجهة معاينة فقط</small></div></div>
+      <nav class="nav">
+        <button class="nav-link active" data-view="overview">▦ <span>نظرة عامة</span></button>
+        <button class="nav-link" data-view="jobs">⌁ <span>طلبات الصيانة</span></button>
+        <button class="nav-link" data-view="sales">▤ <span>المبيعات</span></button>
+        <button class="nav-link" data-view="inventory">◫ <span>المخزون والمنتجات</span></button>
+        <button class="nav-link" data-view="customers">♙ <span>العملاء</span></button>
+        <button class="nav-link" data-view="team">♧ <span>الموظفون والصلاحيات</span></button>
+        <button class="nav-link" data-view="reports">▥ <span>التقارير المالية</span></button>
+        <button class="nav-link" data-view="settings">⚙ <span>الإعدادات</span></button>
+      </nav>
+      <div class="sidebar-foot"><span class="status-dot"></span> وضع المعاينة المحلي</div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button class="menu-btn" id="menuBtn" aria-label="القائمة">☰</button>
+        <div><span class="eyebrow">PLACE YOU CAN TRUST</span><h1 id="pageTitle">نظرة عامة</h1></div>
+        <div class="top-actions"><span class="date-chip" id="today"></span><div class="avatar gold">O</div></div>
+      </header>
+      <section class="notice"><b>تنبيه:</b> هذه واجهة أولية لتثبيت شكل النظام ومساراته. الأرقام والطلبات المعروضة أمثلة توضيحية وليست سجلات حقيقية، ولا يتم حفظ أي بيانات.</section>
+      <section id="view-overview" class="view active">
+        <div class="welcome"><div><span class="eyebrow gold-text">FALCO CENTER OPERATIONS</span><h2>كل عمليات السنتر في مكان واحد.</h2><p>متابعة الصيانة والمبيعات والمخزون والفريق من لوحة المالك.</p></div><div class="welcome-mark">F</div></div>
+        <div class="metrics">
+          <article class="metric"><span>طلبات صيانة مفتوحة</span><strong>12</strong><small class="muted">مثال توضيحي</small></article>
+          <article class="metric"><span>طلبات تنتظر موافقة العميل</span><strong>3</strong><small class="warning-text">تحتاج متابعة</small></article>
+          <article class="metric"><span>مبيعات اليوم</span><strong>4,850 <i>ج.م</i></strong><small class="muted">قيمة تجريبية</small></article>
+          <article class="metric"><span>منتجات منخفضة المخزون</span><strong>5</strong><small class="danger-text">تحتاج مراجعة</small></article>
+        </div>
+        <div class="section-head"><div><h3>آخر طلبات الصيانة</h3><p>عرض توضيحي لشكل قائمة العمل</p></div><button class="outline-btn" data-go="jobs">عرض كل الطلبات</button></div>
+        <div class="table-wrap"><table><thead><tr><th>رقم الطلب</th><th>العميل</th><th>الجهاز</th><th>الحالة</th><th>المسؤول</th></tr></thead><tbody>
+          <tr><td>SRV-DEMO-001</td><td>عميل تجريبي</td><td>هاتف</td><td><span class="pill blue">قيد التشخيص</span></td><td>فني الصيانة</td></tr>
+          <tr><td>SRV-DEMO-002</td><td>عميل تجريبي</td><td>PlayStation</td><td><span class="pill amber">بانتظار الموافقة</span></td><td>مدير الصيانة</td></tr>
+          <tr><td>SRV-DEMO-003</td><td>عميل تجريبي</td><td>كمبيوتر</td><td><span class="pill green">جاهز للتسليم</span></td><td>فني الصيانة</td></tr>
+        </tbody></table></div>
+        <div class="two-col"><article class="panel"><h3>مسار طلب الصيانة</h3><div class="steps"><span>استلام</span><i></i><span>تشخيص</span><i></i><span>موافقة</span><i></i><span>إصلاح</span><i></i><span>اختبار</span><i></i><span>تسليم</span></div><p class="muted">كل انتقال حالة يسجل في سجل تاريخي مع الموظف والتوقيت.</p></article><article class="panel"><h3>مبدأ الثقة</h3><p>لا يبدأ الإصلاح قبل توضيح التشخيص والتكلفة والحصول على موافقة العميل. وتُسجل قطع الغيار والاختبار والضمان قبل إغلاق الطلب.</p></article></div>
+      </section>
+      <section id="view-jobs" class="view"><div class="page-intro"><h2>طلبات الصيانة</h2><p>إدارة دورة حياة الجهاز من الاستلام حتى التسليم والضمان.</p></div><div class="workflow-grid"><div>01 <b>الاستلام</b><small>بيانات العميل والجهاز وحالته الظاهرية</small></div><div>02 <b>التشخيص</b><small>العطل والفحص والمرفقات</small></div><div>03 <b>عرض السعر</b><small>تكلفة الخدمة والقطع وموافقة العميل</small></div><div>04 <b>التنفيذ</b><small>الفني والمهام وقطع الغيار</small></div><div>05 <b>الاختبار</b><small>قائمة فحص ونتيجة الاختبار</small></div><div>06 <b>التسليم</b><small>التحصيل والضمان وإغلاق الطلب</small></div></div></section>
+      <section id="view-sales" class="view"><div class="page-intro"><h2>المبيعات</h2><p>نقطة بيع مرتبطة بالمخزون والمدفوعات وحساب العميل.</p></div><div class="empty-panel">سيتم بناء شاشة البيع وسلة المنتجات والفاتورة وحركة المخزون في المرحلة التالية.</div></section>
+      <section id="view-inventory" class="view"><div class="page-intro"><h2>المخزون وFalco Store</h2><p>كتالوج موحد للمنتجات مع أرصدة المخزون وحركات الإضافة والصرف.</p></div><div class="empty-panel">سيتم ربط منتجات المتجر بالمخزون الفعلي لمنع بيع كميات غير متاحة.</div></section>
+      <section id="view-customers" class="view"><div class="page-intro"><h2>العملاء</h2><p>ملف موحد لكل عميل وسجل طلباته ومشترياته وموافقاته.</p></div><div class="empty-panel">بيانات العملاء الحقيقية لن تظهر في هذه المعاينة.</div></section>
+      <section id="view-team" class="view"><div class="page-intro"><h2>الموظفون والصلاحيات</h2><p>صلاحيات دقيقة تُفرض في الخادم، وليس بمجرد إخفاء عناصر الواجهة.</p></div><div class="role-grid"><div><b>Owner</b><small>كل الصلاحيات والإعدادات الحساسة</small></div><div><b>Assistant Owner</b><small>صلاحيات مفوضة من المالك</small></div><div><b>Manager</b><small>إدارة التشغيل ضمن نطاق التفويض</small></div><div><b>Sales Employee</b><small>المبيعات والعملاء والمخزون المسموح</small></div><div><b>Maintenance Employee</b><small>طلبات الصيانة ومراحل التنفيذ</small></div></div></section>
+      <section id="view-reports" class="view"><div class="page-intro"><h2>التقارير المالية</h2><p>الإيرادات والمصروفات وصافي الربح وحركة النقد والمخزون.</p></div><div class="empty-panel">لن تُحسب الأرباح من إجمالي المبيعات وحده؛ ستُخصم تكلفة البضاعة والمصروفات وفق قيود مسجلة.</div></section>
+      <section id="view-settings" class="view"><div class="page-intro"><h2>الإعدادات</h2><p>إعدادات المركز وحالات العمل وقوالب الإشعارات وسياسات الضمان.</p></div><div class="empty-panel">إدارة الإعدادات الحساسة ستكون للمالك أو من يفوضه فقط.</div></section>
+      <footer>Falco Center · Place You Can Trust <span>Implemented by Falco-center</span></footer>
+    </main>
+  </div>
+  <script src="assets/system.js"></script>
+</body>
+</html>
