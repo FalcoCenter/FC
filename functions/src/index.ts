@@ -278,7 +278,10 @@ export const getOwnerDashboard = call(async request => {
     return [...map.entries()].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([name,count])=>({name,count,units:count}));
   };
   const salesTotal = saleRows.reduce((s,r)=>s+Number(r.total||0),0);
-  const partsCost = jobRows.reduce((s,r)=>s+Number(r.partsCost||0),0);\n  const repairRevenue = jobRows.reduce((s,r)=>s+Number(r.totalCost||r.estimatedCost||0),0);\n  const repairCollected = jobRows.reduce((s,r)=>s+Number(r.paid||0),0);\n  const productCost = saleRows.reduce((s,r)=>s+(r.items||[]).reduce((t,i)=>t+Number(i.unitCost||0)*Number(i.qty||0),0),0);
+  const partsCost = jobRows.reduce((s,r)=>s+Number(r.partsCost||0),0);
+  const repairRevenue = jobRows.reduce((s,r)=>s+Number(r.totalCost||r.estimatedCost||0),0);
+  const repairCollected = jobRows.reduce((s,r)=>s+Number(r.paid||0),0);
+  const productCost = saleRows.reduce((s,r)=>s+(r.items||[]).reduce((t,i)=>t+Number(i.unitCost||0)*Number(i.qty||0),0),0);
   return {
     kpis: { salesCount: saleRows.length, salesTotal, collected: saleRows.reduce((s,r)=>s+Number(r.paid||0),0), repairCount: jobRows.length, repairRevenue, repairCollected, productCost, grossProductProfit: salesTotal - productCost, openRepairs: jobRows.filter(r=>!["تم التسليم","ملغي"].includes(r.status)).length, partsCost, storeOrders: orderRows.length, lowStock: productRows.filter(p=>Number(p.qty||0)<=Number(p.minQty||0)).length },
     topProducts: top(saleRows.flatMap(r=>r.items||[]).map(i=>({name:i.name,qty:i.qty})),"name","qty"),
