@@ -231,8 +231,10 @@ export const fulfillStoreOrder = call(async request => {
     if (!order.exists) throw new HttpsError("not-found", "طلب المتجر غير موجود.");
     const d = order.data()!;
     if (d.status !== "جديد" && d.status !== "قيد التجهيز") throw new HttpsError("failed-precondition", "لا يمكن تسليم هذا الطلب في حالته الحالية.");
+    const paid = money(request.data?.paid ?? 0);
+    if (paid > Number(d.total)) throw new HttpsError("invalid-argument", "المبلغ المدفوع أكبر من إجمالي الطلب.");
     tx.update(orderRef, { status: "تم التسليم", updatedAt: FieldValue.serverTimestamp(), fulfilledBy: actor.uid });
-    tx.create(saleRef, { source: "store", storeOrderId: orderId, items: d.items, total: d.total, paid: money(request.data?.paid ?? 0), due: Math.max(0, Number(d.total)-money(request.data?.paid ?? 0)), customerName: d.customerName, customerPhone: d.phone, employeeUid: actor.uid, employeeName: actor.name, createdAt: FieldValue.serverTimestamp() });
+    tx.create(saleRef, { source: "store", storeOrderId: orderId, items: d.items, total: d.total, paid, due: Number(d.total)-paid, customerName: d.customerName, customerPhone: d.phone, employeeUid: actor.uid, employeeName: actor.name, createdAt: FieldValue.serverTimestamp() });
   });
   return { saleId: saleRef.id };
 });
