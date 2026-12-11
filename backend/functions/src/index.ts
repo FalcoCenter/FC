@@ -96,6 +96,9 @@ export const createEmployee = onCall(CALLABLE_OPTIONS, async (request) => {
   } catch (error: any) {
     // Avoid leaving an Auth account without its matching staff record.
     if (createdUid) {
+      try { await db.collection("staff").doc(createdUid).delete(); } catch (cleanupError) {
+        console.error("[Falco] Failed to clean up incomplete staff profile:", cleanupError);
+      }
       try { await getAuth().deleteUser(createdUid); } catch (cleanupError) {
         console.error("[Falco] Failed to clean up incomplete employee account:", cleanupError);
       }
