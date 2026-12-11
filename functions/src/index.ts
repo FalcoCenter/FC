@@ -270,7 +270,7 @@ export const getOwnerDashboard = call(async request => {
     db.collection("storeOrders").orderBy("createdAt", "desc").limit(300).get(),
     db.collection("stockMovements").orderBy("createdAt", "desc").limit(500).get()
   ]);
-  const saleRows = sales.docs.map(d => ({id:d.id,...d.data()})), jobRows = jobs.docs.map(d => ({id:d.id,...d.data()})), productRows = products.docs.map(d => ({id:d.id,...d.data()})), orderRows = orders.docs.map(d=>({id:d.id,...d.data()}));
+  const saleRows: any[] = sales.docs.map(d => ({id:d.id,...d.data()})), jobRows: any[] = jobs.docs.map(d => ({id:d.id,...d.data()})), productRows: any[] = products.docs.map(d => ({id:d.id,...d.data()})), orderRows: any[] = orders.docs.map(d=>({id:d.id,...d.data()}));
   const top = (rows: any[], key: string, valueKey?: string) => {
     const map = new Map<string, number>();
     rows.forEach(r => { const k = String(r[key] || "غير محدد"); map.set(k, (map.get(k)||0)+(valueKey ? Number(r[valueKey]||0) : 1)); });
