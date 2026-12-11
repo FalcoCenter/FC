@@ -22,7 +22,7 @@ const allowed = (roles: Role[]) => async (request: any): Promise<Ctx> => {
   return { uid: request.auth.uid, role, name: String(user.displayName || "") };
 };
 const cleanText = (v: unknown, max = 180) => String(v ?? "").trim().slice(0, max);
-const positive = (v: unknown) => {
+const quantity = (v: unknown) => {\n  const n = Number(v);\n  if (!Number.isSafeInteger(n) || n <= 0) throw new HttpsError("invalid-argument", "الكمية يجب أن تكون عددًا صحيحًا أكبر من صفر.");\n  return n;\n};\nconst positive = (v: unknown) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) throw new HttpsError("invalid-argument", "القيمة يجب أن تكون أكبر من صفر.");
   return n;
@@ -67,7 +67,7 @@ export const createProduct = call(async request => {
 export const receiveStock = call(async request => {
   const actor = await allowed(["owner", "assistant_owner"])(request);
   const productId = cleanText(request.data?.productId, 120);
-  const qty = positive(request.data?.qty);
+  const qty = quantity(request.data?.qty);
   const unitCost = money(request.data?.unitCost ?? 0);
   const ref = db.collection("products").doc(productId);
   await db.runTransaction(async tx => {
@@ -121,7 +121,7 @@ export const consumeRepairPart = call(async request => {
   const actor = await allowed(["owner", "assistant_owner", "technician"])(request);
   const jobId = cleanText(request.data?.jobId, 120);
   const productId = cleanText(request.data?.productId, 120);
-  const qty = positive(request.data?.qty);
+  const qty = quantity(request.data?.qty);
   const jobRef = db.collection("repairJobs").doc(jobId);
   const productRef = db.collection("products").doc(productId);
   const partRef = db.collection("repairParts").doc();
@@ -145,13 +145,13 @@ export const consumeRepairPart = call(async request => {
 export const createSale = call(async request => {
   const actor = await allowed(["owner", "assistant_owner", "sales"])(request);
   const items = Array.isArray(request.data?.items) ? request.data.items : [];
-  if (!items.length || items.length > 50) throw new HttpsError("invalid-argument", "أضف منتجات صحيحة للبيع.");
+  if (!items.length || items.length > 50) throw new HttpsError("invalid-argument", "أضف منتجات صحيحة للبيع.");\n  if (new Set(items.map((x: any) => cleanText(x.productId, 120))).size !== items.length) throw new HttpsError("invalid-argument", "لا تكرر المنتج في نفس الفاتورة.");
   const saleRef = db.collection("sales").doc(nextId("SALE"));
   await db.runTransaction(async tx => {
     let total = 0;
     const normalized: any[] = [];
     for (const item of items) {
-      const productId = cleanText(item.productId, 120), qty = positive(item.qty);
+      const productId = cleanText(item.productId, 120), qty = quantity(item.qty);
       const ref = db.collection("products").doc(productId);
       const p = await tx.get(ref);
       if (!p.exists || p.data()!.active !== true) throw new HttpsError("not-found", "منتج غير متاح.");
@@ -177,14 +177,14 @@ export const placeStoreOrder = call(async request => {
   const data = request.data || {};
   const items = Array.isArray(data.items) ? data.items : [];
   const customerName = cleanText(data.customerName), phone = cleanText(data.phone, 30), address = cleanText(data.address, 500);
-  if (!customerName || !phone || !items.length || items.length > 30) throw new HttpsError("invalid-argument", "بيانات الطلب غير مكتملة.");
+  if (!customerName || !phone || !items.length || items.length > 30) throw new HttpsError("invalid-argument", "بيانات الطلب غير مكتملة.");\n  if (new Set(items.map((x: any) => cleanText(x.productId, 120))).size !== items.length) throw new HttpsError("invalid-argument", "لا تكرر المنتج في نفس الطلب.");
   const orderRef = db.collection("storeOrders").doc(nextId("ORD"));
   const trackingCode = Math.random().toString(36).slice(2, 10).toUpperCase();
   await db.runTransaction(async tx => {
     let total = 0;
     const lines: any[] = [];
     for (const item of items) {
-      const productId = cleanText(item.productId, 120), qty = positive(item.qty), ref = db.collection("products").doc(productId);
+      const productId = cleanText(item.productId, 120), qty = quantity(item.qty), ref = db.collection("products").doc(productId);
       const snap = await tx.get(ref);
       if (!snap.exists || snap.data()!.active !== true) throw new HttpsError("not-found", "منتج غير متاح.");
       const p = snap.data()!;
@@ -280,11 +280,11 @@ export const getOwnerDashboard = call(async request => {
   };
   const salesTotal = saleRows.reduce((s,r)=>s+Number(r.total||0),0);
   const partsCost = jobRows.reduce((s,r)=>s+Number(r.partsCost||0),0);
-  const repairRevenue = jobRows.reduce((s,r)=>s+Number(r.totalCost||r.estimatedCost||0),0);
+  const repairQuotedValue = jobRows.reduce((s,r)=>s+Number(r.totalCost||r.estimatedCost||0),0);
   const repairCollected = jobRows.reduce((s,r)=>s+Number(r.paid||0),0);
   const productCost = saleRows.reduce((s,r)=>s+(r.items||[]).reduce((t: number,i: any)=>t+Number(i.unitCost||0)*Number(i.qty||0),0),0);
   return {
-    kpis: { salesCount: saleRows.length, salesTotal, collected: saleRows.reduce((s,r)=>s+Number(r.paid||0),0), repairCount: jobRows.length, repairRevenue, repairCollected, productCost, grossProductProfit: salesTotal - productCost, openRepairs: jobRows.filter(r=>!["تم التسليم","ملغي"].includes(r.status)).length, partsCost, storeOrders: orderRows.length, lowStock: productRows.filter(p=>Number(p.qty||0)<=Number(p.minQty||0)).length },
+    kpis: { salesCount: saleRows.length, salesTotal, collected: saleRows.reduce((s,r)=>s+Number(r.paid||0),0), repairCount: jobRows.length, repairQuotedValue, repairCollected, productCost, grossProductProfit: salesTotal - productCost, openRepairs: jobRows.filter(r=>!["تم التسليم","ملغي"].includes(r.status)).length, partsCost, storeOrders: orderRows.length, lowStock: productRows.filter(p=>Number(p.qty||0)<=Number(p.minQty||0)).length },
     topProducts: top(saleRows.flatMap(r=>r.items||[]).map(i=>({name:i.name,qty:i.qty})),"name","qty"),
     topDevices: top(jobRows.map(r=>({name:r.deviceType})),"name"),
     topRepairTypes: top(jobRows.map(r=>({name:r.serviceType||r.issueType||r.issue})),"name"),
