@@ -1,0 +1,233 @@
+import { initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { setGlobalOptions } from "firebase-functions/v2";
+
+initializeApp();
+setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
+const db = getFirestore();
+
+type Role = "owner" | "assistant_owner" | "sales" | "technician";
+type Ctx = { uid: string; role: Role; name: string };
+const allowed = (roles: Role[]) => async (request: any): Promise<Ctx> => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "سجّل الدخول أولاً.");
+  if (!request.app) throw new HttpsError("failed-precondition", "App Check token مطلوب.");
+  const userSnap = await db.doc(`users/${request.auth.uid}`).get();
+  if (!userSnap.exists || userSnap.data()?.active !== true) throw new HttpsError("permission-denied", "الحساب غير مفعّل.");
+  const user = userSnap.data()!;
+  const role = user.role as Role;
+  if (!roles.includes(role)) throw new HttpsError("permission-denied", "ليست لديك صلاحية لهذه العملية.");
+  return { uid: request.auth.uid, role, name: String(user.displayName || "") };
+};
+const cleanText = (v: unknown, max = 180) => String(v ?? "").trim().slice(0, max);
+const positive = (v: unknown) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) throw new HttpsError("invalid-argument", "القيمة يجب أن تكون أكبر من صفر.");
+  return n;
+};
+const money = (v: unknown) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new HttpsError("invalid-argument", "قيمة مالية غير صحيحة.");
+  return Math.round(n * 100) / 100;
+};
+const call = (handler: (request: any) => Promise<any>) => onCall({ enforceAppCheck: true }, handler);
+const nextId = (prefix: string) => prefix + "-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+
+export const listStoreProducts = call(async () => {
+  const snap = await db.collection("products").where("active", "==", true).orderBy("name").limit(100).get();
+  return { products: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+});
+
+export const createProduct = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner"])(request);
+  const name = cleanText(request.data?.name);
+  const sku = cleanText(request.data?.sku, 60);
+  if (!name || !sku) throw new HttpsError("invalid-argument", "اسم المنتج والكود مطلوبان.");
+  const ref = db.collection("products").doc();
+  await db.runTransaction(async tx => {
+    const duplicate = await tx.get(db.collection("products").where("sku", "==", sku).limit(1));
+    if (!duplicate.empty) throw new HttpsError("already-exists", "كود المنتج مستخدم بالفعل.");
+    tx.create(ref, {
+      name, sku, category: cleanText(request.data?.category, 80), description: cleanText(request.data?.description, 500),
+      price: money(request.data?.price), cost: money(request.data?.cost ?? 0), qty: 0,
+      minQty: Math.max(0, Number(request.data?.minQty || 0)), active: request.data?.active !== false,
+      createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid, updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+  return { productId: ref.id };
+});
+
+export const receiveStock = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner"])(request);
+  const productId = cleanText(request.data?.productId, 120);
+  const qty = positive(request.data?.qty);
+  const unitCost = money(request.data?.unitCost ?? 0);
+  const ref = db.collection("products").doc(productId);
+  await db.runTransaction(async tx => {
+    const p = await tx.get(ref);
+    if (!p.exists) throw new HttpsError("not-found", "المنتج غير موجود.");
+    tx.update(ref, { qty: FieldValue.increment(qty), cost: unitCost, updatedAt: FieldValue.serverTimestamp() });
+    const movement = db.collection("stockMovements").doc();
+    tx.create(movement, { productId, productName: p.data()!.name, type: "purchase_in", qty, unitCost, referenceType: "stock_receipt", referenceId: cleanText(request.data?.reference, 100), actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { success: true };
+});
+
+export const createRepairJob = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "technician"])(request);
+  const data = request.data || {};
+  const customerName = cleanText(data.customerName);
+  const phone = cleanText(data.phone, 30);
+  const deviceType = cleanText(data.deviceType, 80);
+  if (!customerName || !phone || !deviceType) throw new HttpsError("invalid-argument", "بيانات العميل والجهاز مطلوبة.");
+  const id = nextId("REP");
+  await db.collection("repairJobs").doc(id).set({
+    jobNumber: id, customerName, phone, deviceType, brand: cleanText(data.brand, 80), model: cleanText(data.model, 100),
+    issue: cleanText(data.issue, 1500), diagnosis: "", status: "استلام الجهاز",
+    estimatedCost: money(data.estimatedCost ?? 0), laborCost: 0, partsCost: 0, totalCost: 0,
+    assignedTechnicianUid: cleanText(data.technicianUid, 128) || actor.uid,
+    createdBy: actor.uid, createdByName: actor.name, createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(), history: [{ status: "استلام الجهاز", at: new Date().toISOString(), by: actor.uid }]
+  });
+  return { jobId: id };
+});
+
+export const updateRepairStatus = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "technician"])(request);
+  const jobId = cleanText(request.data?.jobId, 120);
+  const status = cleanText(request.data?.status, 80);
+  const valid = ["استلام الجهاز", "قيد الفحص", "بانتظار موافقة العميل", "بانتظار قطع الغيار", "جاري الإصلاح", "اختبار الجودة", "جاهز للتسليم", "تم التسليم", "ملغي"];
+  if (!valid.includes(status)) throw new HttpsError("invalid-argument", "حالة غير معتمدة.");
+  const ref = db.collection("repairJobs").doc(jobId);
+  await db.runTransaction(async tx => {
+    const job = await tx.get(ref);
+    if (!job.exists) throw new HttpsError("not-found", "طلب الصيانة غير موجود.");
+    if (actor.role === "technician" && job.data()!.assignedTechnicianUid !== actor.uid) throw new HttpsError("permission-denied", "الطلب غير مسند إليك.");
+    tx.update(ref, { status, updatedAt: FieldValue.serverTimestamp(), history: FieldValue.arrayUnion({ status, at: new Date().toISOString(), by: actor.uid, byName: actor.name }) });
+  });
+  return { success: true };
+});
+
+export const consumeRepairPart = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "technician"])(request);
+  const jobId = cleanText(request.data?.jobId, 120);
+  const productId = cleanText(request.data?.productId, 120);
+  const qty = positive(request.data?.qty);
+  const jobRef = db.collection("repairJobs").doc(jobId);
+  const productRef = db.collection("products").doc(productId);
+  const partRef = db.collection("repairParts").doc();
+  await db.runTransaction(async tx => {
+    const [job, product] = await Promise.all([tx.get(jobRef), tx.get(productRef)]);
+    if (!job.exists || !product.exists) throw new HttpsError("not-found", "طلب الصيانة أو قطعة الغيار غير موجودة.");
+    if (actor.role === "technician" && job.data()!.assignedTechnicianUid !== actor.uid) throw new HttpsError("permission-denied", "لا يمكنك الصرف لهذا الطلب.");
+    const p = product.data()!;
+    if (Number(p.qty) < qty) throw new HttpsError("failed-precondition", "الكمية المتاحة لا تكفي.");
+    const unitCost = money(p.cost ?? 0);
+    const total = unitCost * qty;
+    tx.update(productRef, { qty: FieldValue.increment(-qty), updatedAt: FieldValue.serverTimestamp() });
+    tx.create(partRef, { jobId, productId, productName: p.name, sku: p.sku, qty, unitCost, totalCost: total, actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
+    const movement = db.collection("stockMovements").doc();
+    tx.create(movement, { productId, productName: p.name, type: "repair_use", qty: -qty, unitCost, referenceType: "repair_job", referenceId: jobId, actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
+    tx.update(jobRef, { partsCost: FieldValue.increment(total), totalCost: FieldValue.increment(total), updatedAt: FieldValue.serverTimestamp() });
+  });
+  return { success: true, repairPartId: partRef.id };
+});
+
+export const createSale = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "sales"])(request);
+  const items = Array.isArray(request.data?.items) ? request.data.items : [];
+  if (!items.length || items.length > 50) throw new HttpsError("invalid-argument", "أضف منتجات صحيحة للبيع.");
+  const saleRef = db.collection("sales").doc(nextId("SALE"));
+  await db.runTransaction(async tx => {
+    let total = 0;
+    const normalized: any[] = [];
+    for (const item of items) {
+      const productId = cleanText(item.productId, 120), qty = positive(item.qty);
+      const ref = db.collection("products").doc(productId);
+      const p = await tx.get(ref);
+      if (!p.exists || p.data()!.active !== true) throw new HttpsError("not-found", "منتج غير متاح.");
+      const product = p.data()!;
+      if (Number(product.qty) < qty) throw new HttpsError("failed-precondition", "المخزون غير كافٍ للمنتج: " + product.name);
+      const unitPrice = money(item.unitPrice ?? product.price), unitCost = money(product.cost ?? 0);
+      total += unitPrice * qty;
+      normalized.push({ ref, productId, name: product.name, sku: product.sku, qty, unitPrice, unitCost });
+    }
+    const paid = money(request.data?.paid ?? total);
+    if (paid > total) throw new HttpsError("invalid-argument", "المبلغ المدفوع أكبر من إجمالي الفاتورة.");
+    for (const item of normalized) {
+      tx.update(item.ref, { qty: FieldValue.increment(-item.qty), updatedAt: FieldValue.serverTimestamp() });
+      const movement = db.collection("stockMovements").doc();
+      tx.create(movement, { productId: item.productId, productName: item.name, type: "sale_out", qty: -item.qty, unitCost: item.unitCost, referenceType: "sale", referenceId: saleRef.id, actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
+    }
+    tx.create(saleRef, { source: "pos", items: normalized.map(({ref, ...v}) => v), total, paid, due: total-paid, customerName: cleanText(request.data?.customerName, 150), customerPhone: cleanText(request.data?.customerPhone, 30), employeeUid: actor.uid, employeeName: actor.name, createdAt: FieldValue.serverTimestamp() });
+  });
+  return { saleId: saleRef.id };
+});
+
+export const placeStoreOrder = call(async request => {
+  const data = request.data || {};
+  const items = Array.isArray(data.items) ? data.items : [];
+  const customerName = cleanText(data.customerName), phone = cleanText(data.phone, 30), address = cleanText(data.address, 500);
+  if (!customerName || !phone || !items.length || items.length > 30) throw new HttpsError("invalid-argument", "بيانات الطلب غير مكتملة.");
+  const orderRef = db.collection("storeOrders").doc(nextId("ORD"));
+  const trackingCode = Math.random().toString(36).slice(2, 10).toUpperCase();
+  await db.runTransaction(async tx => {
+    let total = 0;
+    const lines: any[] = [];
+    for (const item of items) {
+      const productId = cleanText(item.productId, 120), qty = positive(item.qty), ref = db.collection("products").doc(productId);
+      const snap = await tx.get(ref);
+      if (!snap.exists || snap.data()!.active !== true) throw new HttpsError("not-found", "منتج غير متاح.");
+      const p = snap.data()!;
+      if (Number(p.qty) < qty) throw new HttpsError("failed-precondition", "الكمية غير متاحة: " + p.name);
+      const unitPrice = money(p.price);
+      total += unitPrice * qty;
+      lines.push({ ref, productId, name: p.name, sku: p.sku, qty, unitPrice, unitCost: money(p.cost ?? 0) });
+    }
+    for (const line of lines) {
+      tx.update(line.ref, { qty: FieldValue.increment(-line.qty), updatedAt: FieldValue.serverTimestamp() });
+      const movement = db.collection("stockMovements").doc();
+      tx.create(movement, { productId: line.productId, productName: line.name, type: "store_order_reserved", qty: -line.qty, unitCost: line.unitCost, referenceType: "store_order", referenceId: orderRef.id, createdAt: FieldValue.serverTimestamp() });
+    }
+    tx.create(orderRef, { customerName, phone, address, items: lines.map(({ref,...v})=>v), total, status: "جديد", trackingCode, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+  });
+  return { orderId: orderRef.id, trackingCode, total: undefined };
+});
+
+export const getOwnerDashboard = call(async request => {
+  await allowed(["owner", "assistant_owner"])(request);
+  const [sales, jobs, products, orders, movements] = await Promise.all([
+    db.collection("sales").orderBy("createdAt", "desc").limit(500).get(),
+    db.collection("repairJobs").orderBy("createdAt", "desc").limit(500).get(),
+    db.collection("products").limit(500).get(),
+    db.collection("storeOrders").orderBy("createdAt", "desc").limit(300).get(),
+    db.collection("stockMovements").orderBy("createdAt", "desc").limit(500).get()
+  ]);
+  const saleRows = sales.docs.map(d => d.data()), jobRows = jobs.docs.map(d => d.data()), productRows = products.docs.map(d => ({id:d.id,...d.data()})), orderRows = orders.docs.map(d=>d.data());
+  const top = (rows: any[], key: string) => {
+    const map = new Map<string, number>();
+    rows.forEach(r => { const k = String(r[key] || "غير محدد"); map.set(k, (map.get(k)||0)+1); });
+    return [...map.entries()].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([name,count])=>({name,count}));
+  };
+  const salesTotal = saleRows.reduce((s,r)=>s+Number(r.total||0),0);
+  const partsCost = jobRows.reduce((s,r)=>s+Number(r.partsCost||0),0);
+  return {
+    kpis: { salesCount: saleRows.length, salesTotal, collected: saleRows.reduce((s,r)=>s+Number(r.paid||0),0), repairCount: jobRows.length, openRepairs: jobRows.filter(r=>!["تم التسليم","ملغي"].includes(r.status)).length, partsCost, storeOrders: orderRows.length, lowStock: productRows.filter(p=>Number(p.qty||0)<=Number(p.minQty||0)).length },
+    topProducts: top(saleRows.flatMap(r=>r.items||[]).map(i=>({name:i.name,qty:i.qty})),"name"),
+    topDevices: top(jobRows.map(r=>({name:r.deviceType+" "+r.brand+" "+r.model})),"name"),
+    topRepairTypes: top(jobRows.map(r=>({name:r.serviceType||r.issueType||r.issue})),"name"),
+    recentSales: saleRows.slice(0,30), recentRepairs: jobRows.slice(0,30), products: productRows,
+    recentOrders: orderRows.slice(0,30), recentStockMovements: movements.docs.slice(0,50).map(d=>({id:d.id,...d.data()}))
+  };
+});
+
+export const setEmployeeRole = call(async request => {
+  const actor = await allowed(["owner"])(request);
+  const uid = cleanText(request.data?.uid, 128), role = cleanText(request.data?.role, 40) as Role;
+  if (!uid || !["assistant_owner","sales","technician"].includes(role)) throw new HttpsError("invalid-argument", "الدور أو المستخدم غير صحيح.");
+  const userRef = db.doc(`users/${uid}`);
+  await userRef.set({ role, active: request.data?.active !== false, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid }, { merge: true });
+  await getAuth().setCustomUserClaims(uid, { role });
+  return { success: true };
+});
