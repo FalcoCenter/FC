@@ -205,7 +205,7 @@ export const placeStoreOrder = call(async request => {
       const movement = db.collection("stockMovements").doc();
       tx.create(movement, { productId: line.productId, productName: line.name, type: "store_order_reserved", qty: -line.qty, unitCost: line.unitCost, referenceType: "store_order", referenceId: orderRef.id, createdAt: FieldValue.serverTimestamp() });
     }
-    tx.create(orderRef, { customerName, phone, address, items: lines.map(({ref,...v})=>v), total, status: "جديد", trackingCode, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+    tx.create(orderRef, { customerName, phone, address, items: lines.map(({ref,...v})=>v), total, status: "جديد", statusHistory: [{ status: "جديد", at: new Date().toISOString() }], trackingCode, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
   });
   return { orderId: orderRef.id, trackingCode };
 });
@@ -217,7 +217,7 @@ export const trackStoreOrder = call(async request => {
   const snap = await db.collection("storeOrders").where("trackingCode", "==", code).where("phone", "==", phone).limit(1).get();
   if (snap.empty) throw new HttpsError("not-found", "لم نعثر على الطلب بهذه البيانات.");
   const d = snap.docs[0].data();
-  return { status: d.status, createdAt: d.createdAt?.toDate?.()?.toISOString?.() || null, items: d.items, total: d.total };
+  return { status: d.status, statusHistory: d.statusHistory || [], createdAt: d.createdAt?.toDate?.()?.toISOString?.() || null, items: d.items, total: d.total };
 });
 
 export const trackRepairJob = call(async request => {
@@ -255,7 +255,7 @@ export const fulfillStoreOrder = call(async request => {
     if (!["جديد", "قيد التجهيز", "جاهز للشحن", "تم الشحن"].includes(d.status)) throw new HttpsError("failed-precondition", "لا يمكن تسليم هذا الطلب في حالته الحالية.");
     const paid = money(request.data?.paid ?? 0);
     if (paid > Number(d.total)) throw new HttpsError("invalid-argument", "المبلغ المدفوع أكبر من إجمالي الطلب.");
-    tx.update(orderRef, { status: "تم التسليم", updatedAt: FieldValue.serverTimestamp(), fulfilledBy: actor.uid });
+    tx.update(orderRef, { status: "تم التسليم", statusHistory: FieldValue.arrayUnion({ status: "تم التسليم", at: new Date().toISOString(), by: actor.uid, byName: actor.name }), updatedAt: FieldValue.serverTimestamp(), fulfilledBy: actor.uid });
     tx.create(saleRef, { source: "store", storeOrderId: orderId, items: d.items, total: d.total, paid, due: Number(d.total)-paid, customerName: d.customerName, customerPhone: d.phone, employeeUid: actor.uid, employeeName: actor.name, createdAt: FieldValue.serverTimestamp() });
   });
   return { saleId: saleRef.id };
@@ -281,7 +281,7 @@ export const cancelStoreOrder = call(async request => {
       const movement = db.collection("stockMovements").doc();
       tx.create(movement, { productId: row.item.productId, productName: row.item.name, type: "store_order_cancel_return", qty: Number(row.item.qty), unitCost: Number(row.item.unitCost || 0), referenceType: "store_order", referenceId: orderId, actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
     }
-    tx.update(orderRef, { status: "ملغي", updatedAt: FieldValue.serverTimestamp(), cancelledBy: actor.uid });
+    tx.update(orderRef, { status: "ملغي", statusHistory: FieldValue.arrayUnion({ status: "ملغي", at: new Date().toISOString(), by: actor.uid, byName: actor.name }), updatedAt: FieldValue.serverTimestamp(), cancelledBy: actor.uid });
   });
   return { success: true };
 });
