@@ -14,7 +14,7 @@ Updated: 2026-12-11
 - Google Sheets staging schema initializer at `backend/sheets/Code.gs`. It creates empty business tables only in the spreadsheet to which it is explicitly bound.
 
 ## Not yet implemented or deployed
-- No Firebase staging project has been selected or configured.
+- Firebase STAGING project created by the user: `Falco Center - STAGING` (`falco-center---staging`, project number `625342802481`).
 - No owner account has been provisioned.
 - No Firebase credentials/config have been added to the repository.
 - No Cloud Functions have been built, emulator-tested, or deployed.
@@ -24,8 +24,8 @@ Updated: 2026-12-11
 - No production or staging deployment has been performed.
 
 ## Required next steps
-1. Create/select a dedicated Firebase STAGING project; enable Email/Password Authentication and Firestore.
-2. Copy `backend/.firebaserc.example` to `.firebaserc` and replace the project ID locally (do not commit credentials).
+1. In the Firebase STAGING project, enable Email/Password Authentication and create Firestore in the chosen region.
+2. Root `.firebaserc` now targets `falco-center---staging` on this development branch. This project ID is a public identifier, not a secret.
 3. Set the Firebase web config in `system/employees.html` using the staging project's public web config.
 4. Provision the first owner manually through a trusted administrative process; never expose public owner registration.
 5. Install backend dependencies and compile/test functions locally.
