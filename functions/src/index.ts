@@ -72,7 +72,9 @@ export const receiveStock = call(async request => {
   await db.runTransaction(async tx => {
     const p = await tx.get(ref);
     if (!p.exists) throw new HttpsError("not-found", "المنتج غير موجود.");
-    tx.update(ref, { qty: FieldValue.increment(qty), cost: unitCost, updatedAt: FieldValue.serverTimestamp() });
+    const oldQty = Number(p.data()!.qty || 0), oldCost = Number(p.data()!.cost || 0);
+    const weightedCost = oldQty + qty > 0 ? ((oldQty * oldCost) + (qty * unitCost)) / (oldQty + qty) : unitCost;
+    tx.update(ref, { qty: FieldValue.increment(qty), cost: Math.round(weightedCost * 100) / 100, updatedAt: FieldValue.serverTimestamp() });
     const movement = db.collection("stockMovements").doc();
     tx.create(movement, { productId, productName: p.data()!.name, type: "purchase_in", qty, unitCost, referenceType: "stock_receipt", referenceId: cleanText(request.data?.reference, 100), actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
   });
@@ -284,6 +286,51 @@ export const getOwnerDashboard = call(async request => {
     recentSales: saleRows.slice(0,30), recentRepairs: jobRows.slice(0,30), products: productRows,
     recentOrders: orderRows.slice(0,30), recentStockMovements: movements.docs.slice(0,50).map(d=>({id:d.id,...d.data()}))
   };
+});
+
+export const createEmployee = call(async request => {
+  const actor = await allowed(["owner"])(request);
+  const email = cleanText(request.data?.email, 180).toLowerCase();
+  const displayName = cleanText(request.data?.displayName, 120);
+  const role = cleanText(request.data?.role, 40) as Role;
+  if (!email || !displayName || !["assistant_owner", "sales", "technician"].includes(role)) throw new HttpsError("invalid-argument", "البريد والاسم والدور مطلوبة.");
+  let user;
+  try { user = await getAuth().createUser({ email, displayName, emailVerified: false, disabled: false }); }
+  catch (e: any) { throw new HttpsError("already-exists", e.message || "تعذر إنشاء الحساب."); }
+  await db.doc(`users/${user.uid}`).set({ email, displayName, role, active: true, createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid });
+  await getAuth().setCustomUserClaims(user.uid, { role });
+  const passwordSetupLink = await getAuth().generatePasswordResetLink(email);
+  return { uid: user.uid, email, role, passwordSetupLink };
+});
+
+export const setRepairFinancials = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner"])(request);
+  const jobId = cleanText(request.data?.jobId, 120);
+  const laborCost = money(request.data?.laborCost ?? 0);
+  const ref = db.collection("repairJobs").doc(jobId);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "طلب الصيانة غير موجود.");
+    const partsCost = Number(snap.data()!.partsCost || 0);
+    tx.update(ref, { laborCost, totalCost: partsCost + laborCost, updatedAt: FieldValue.serverTimestamp(), financialsUpdatedBy: actor.uid });
+  });
+  return { success: true };
+});
+
+export const recordRepairPayment = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "sales"])(request);
+  const jobId = cleanText(request.data?.jobId, 120), amount = money(request.data?.amount);
+  if (amount <= 0) throw new HttpsError("invalid-argument", "قيمة التحصيل يجب أن تكون أكبر من صفر.");
+  const jobRef = db.collection("repairJobs").doc(jobId), paymentRef = db.collection("repairPayments").doc();
+  await db.runTransaction(async tx => {
+    const job = await tx.get(jobRef);
+    if (!job.exists) throw new HttpsError("not-found", "طلب الصيانة غير موجود.");
+    const d = job.data()!, total = Number(d.totalCost || d.estimatedCost || 0), paid = Number(d.paid || 0);
+    if (paid + amount > total) throw new HttpsError("failed-precondition", "قيمة التحصيل تتجاوز المتبقي.");
+    tx.create(paymentRef, { jobId, amount, method: cleanText(request.data?.method || "cash", 30), actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
+    tx.update(jobRef, { paid: paid + amount, due: total - paid - amount, updatedAt: FieldValue.serverTimestamp() });
+  });
+  return { paymentId: paymentRef.id };
 });
 
 export const setEmployeeRole = call(async request => {
