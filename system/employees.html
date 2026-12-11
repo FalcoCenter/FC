@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>إدارة الموظفين | سنتر الصقر</title>
+<style>
+:root{color-scheme:dark;--bg:#090d16;--panel:#111a29;--line:#26354b;--gold:#d6ad57;--blue:#1c75bc;--muted:#9eacc0}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top right,#17263c,var(--bg) 48%);color:#f4f6fa;font-family:system-ui,Tahoma,Arial;min-height:100vh;padding:22px}
+main{max-width:1050px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}.brand{font-weight:800;color:var(--gold);font-size:22px}.sub{color:var(--muted);font-size:13px}
+.panel{background:#111a29ed;border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0;box-shadow:0 12px 36px #0004}
+h1{font-size:23px;margin:4px 0}h2{font-size:17px;margin:0 0 14px;color:var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+label{display:block;color:#b9c5d6;font-size:13px;margin-bottom:6px}input,select{width:100%;padding:12px;border-radius:9px;border:1px solid var(--line);background:#0b1220;color:white}
+button{border:0;border-radius:9px;padding:11px 16px;background:var(--gold);color:#17130b;font-weight:800;cursor:pointer}button.secondary{background:#22334a;color:white;border:1px solid #354b68}button.danger{background:#7e3038;color:white}button:disabled{opacity:.5;cursor:wait}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.status{color:var(--muted);font-size:13px;margin-top:10px;min-height:20px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:right;padding:12px 9px;border-bottom:1px solid var(--line)}th{color:var(--gold)}
+.pill{padding:4px 9px;border-radius:20px;background:#20344a}.off{background:#4c252b}.empty{color:var(--muted);text-align:center;padding:22px}
+.hidden{display:none!important}.hint{font-size:12px;color:var(--muted);line-height:1.8}.perm{display:flex;gap:8px;align-items:center;margin:8px 0}.perm input{width:auto}
+@media(max-width:600px){body{padding:12px}.panel{padding:14px}table{min-width:650px}.tablewrap{overflow:auto}}
+</style>
+</head>
+<body><main>
+<header class="top"><div><div class="brand">FALCO CENTER</div><div class="sub">Place You Can Trust · لوحة الإدارة</div></div><div id="who" class="sub"></div></header>
+<section class="panel" id="loginPanel"><h1>تسجيل دخول الإدارة</h1><p class="sub">استخدم اسم المستخدم وكلمة المرور المخصصة لك.</p>
+<div class="grid"><div><label>اسم المستخدم</label><input id="username" autocomplete="username"></div><div><label>كلمة المرور</label><input id="password" type="password" autocomplete="current-password"></div></div>
+<div class="actions"><button id="loginBtn">دخول</button></div><div class="status" id="loginStatus"></div>
+</section>
+<section id="app" class="hidden">
+<div class="panel"><div class="top"><h1>إدارة الموظفين والصلاحيات</h1><button class="secondary" id="logoutBtn">تسجيل الخروج</button></div><p class="hint">إنشاء الحسابات يتم عبر Firebase Authentication. كلمات المرور لا تُحفظ في Google Sheets أو Firestore.</p></div>
+<div class="panel"><h2>إضافة موظف جديد</h2><div class="grid">
+<div><label>الاسم الظاهر</label><input id="displayName" placeholder="اسم الموظف"></div>
+<div><label>اسم المستخدم (إنجليزي)</label><input id="newUsername" placeholder="employee01"></div>
+<div><label>الدور الوظيفي</label><select id="role"><option value="sales_employee">موظف مبيعات</option><option value="maintenance_employee">موظف صيانة</option><option value="manager">مدير</option><option value="assistant_owner">مساعد مالك</option></select></div>
+<div><label>كلمة مرور مؤقتة (12 حرفًا على الأقل)</label><input id="tempPassword" type="password" autocomplete="new-password"></div>
+</div><div class="actions"><button id="createBtn">إنشاء حساب الموظف</button></div><div class="status" id="createStatus"></div></div>
+<div class="panel"><h2>قائمة الموظفين</h2><div class="tablewrap"><table><thead><tr><th>الموظف</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody id="employees"><tr><td colspan="5" class="empty">سجل الدخول لعرض الموظفين.</td></tr></tbody></table></div><div class="actions"><button class="secondary" id="refreshBtn">تحديث القائمة</button></div><div class="status" id="listStatus"></div></div>
+<div class="panel"><h2>تعديل صلاحيات موظف</h2><label>اختر الموظف</label><select id="permissionEmployee"><option value="">اختر موظفًا</option></select><div id="permissionList" class="grid"></div><div class="actions"><button id="savePermissions">حفظ الصلاحيات</button></div><div class="status" id="permissionStatus"></div></div>
+</section>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js";
+
+// Replace these values with the WEB APP config from the dedicated STAGING Firebase project.
+const firebaseConfig = {
+  apiKey: "REPLACE_STAGING_API_KEY",
+  authDomain: "REPLACE_STAGING_PROJECT.firebaseapp.com",
+  projectId: "REPLACE_STAGING_PROJECT",
+  appId: "REPLACE_STAGING_APP_ID"
+};
+const app = initializeApp(firebaseConfig), auth = getAuth(app), functions = getFunctions(app, "europe-west1");
+const call = name => httpsCallable(functions, name);
+const $ = id => document.getElementById(id);
+const permissionOptions = [
+ ["dashboard.read","عرض لوحة المعلومات"],["employees.read","عرض الموظفين"],["employees.manage","إدارة الموظفين"],
+ ["jobs.read","عرض طلبات الصيانة"],["jobs.update","تحديث طلبات الصيانة"],["jobs.manage","إدارة الصيانة"],
+ ["sales.read","عرض المبيعات"],["sales.create","إنشاء عملية بيع"],["sales.manage","إدارة المبيعات"],
+ ["inventory.read","عرض المخزون"],["inventory.manage","إدارة المخزون"],["customers.read","عرض العملاء"],["reports.read","عرض التقارير"]
+];
+let employees = [];
+function usernameEmail(value){return value.trim().toLowerCase()+"@login.falco-center.com";}
+function status(id,msg){$(id).textContent=msg;}
+$("loginBtn").onclick=async()=>{try{status("loginStatus","جارٍ تسجيل الدخول…");await signInWithEmailAndPassword(auth,usernameEmail($("username").value),$("password").value);status("loginStatus","");}catch(e){status("loginStatus","تعذر تسجيل الدخول. تحقق من البيانات أو إعدادات Firebase.");}};
+$("logoutBtn").onclick=()=>signOut(auth);
+onAuthStateChanged(auth,async user=>{ $("loginPanel").classList.toggle("hidden",!!user);$("app").classList.toggle("hidden",!user);$("who").textContent=user?"جلسة إدارة نشطة":"";if(user) await loadEmployees(); });
+async function loadEmployees(){try{const result=await call("listEmployees")({});employees=result.data.employees||[];renderEmployees();status("listStatus", "تم تحميل "+employees.length+" حساب.");}catch(e){status("listStatus","لا تملك صلاحية عرض الموظفين أو تعذر الاتصال بالخادم.");}}
+function renderEmployees(){
+ $("employees").innerHTML=employees.map(e=>'<tr><td>'+escapeHtml(e.displayName||"")+'</td><td>'+escapeHtml(e.username||"")+'</td><td>'+escapeHtml(e.role||"")+'</td><td><span class="pill '+(e.active?"":"off")+'">'+(e.active?"نشط":"موقوف")+'</span></td><td><button class="secondary" data-toggle="'+e.uid+'" data-active="'+(!e.active)+'">'+(e.active?"إيقاف":"تفعيل")+'</button></td></tr>').join("")||'<tr><td colspan="5" class="empty">لا يوجد موظفون بعد.</td></tr>';
+ $("permissionEmployee").innerHTML='<option value="">اختر موظفًا</option>'+employees.filter(e=>e.role!=="owner").map(e=>'<option value="'+e.uid+'">'+escapeHtml(e.displayName)+' — '+escapeHtml(e.username)+'</option>').join("");
+ $("employees").querySelectorAll("[data-toggle]").forEach(b=>b.onclick=async()=>{try{await call("setEmployeeActive")({uid:b.dataset.toggle,active:b.dataset.active==="true"});await loadEmployees();}catch(e){status("listStatus","تعذر تغيير حالة الحساب.");}});
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+$("createBtn").onclick=async()=>{try{const data={displayName:$("displayName").value,username:$("newUsername").value,role:$("role").value,temporaryPassword:$("tempPassword").value};status("createStatus","جارٍ إنشاء الحساب…");$("createBtn").disabled=true;await call("createEmployee")(data);status("createStatus","تم إنشاء الحساب بنجاح. سلّم كلمة المرور المؤقتة للموظف عبر قناة آمنة.");$("displayName").value=$("newUsername").value=$("tempPassword").value="";await loadEmployees();}catch(e){status("createStatus",e.message||"تعذر إنشاء الحساب.");}finally{$("createBtn").disabled=false;}};
+$("refreshBtn").onclick=loadEmployees;
+$("permissionList").innerHTML=permissionOptions.map(([v,l])=>'<label class="perm"><input type="checkbox" value="'+v+'"> '+l+'</label>').join("");
+$("permissionEmployee").onchange=()=>{const e=employees.find(x=>x.uid===$("permissionEmployee").value);$("permissionList").querySelectorAll("input").forEach(c=>c.checked=!!e?.permissions?.includes(c.value));};
+$("savePermissions").onclick=async()=>{try{const uid=$("permissionEmployee").value;if(!uid)throw new Error("اختر موظفًا أولاً.");const permissions=[...$("permissionList").querySelectorAll("input:checked")].map(c=>c.value);await call("setEmployeePermissions")({uid,permissions});status("permissionStatus","تم حفظ الصلاحيات.");await loadEmployees();}catch(e){status("permissionStatus",e.message||"تعذر حفظ الصلاحيات.");}};
+</script></body></html>
