@@ -79,6 +79,7 @@ export const receiveStock = call(async request => {
     const movement = db.collection("stockMovements").doc();
     tx.create(movement, { productId, productName: p.data()!.name, type: "purchase_in", qty, unitCost, referenceType: "stock_receipt", referenceId: cleanText(request.data?.reference, 100), actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
   });
+  await audit(actor, "stock_received", "product", productId, "إضافة كمية واردة للمخزون: " + qty);
   return { success: true };
 });
 
@@ -116,6 +117,7 @@ export const updateRepairStatus = call(async request => {
     if (!canAdvanceRepairStatus(String(job.data()!.status), status)) throw new HttpsError("failed-precondition", "انتقال حالة الصيانة غير مسموح.");
     tx.update(ref, { status, updatedAt: FieldValue.serverTimestamp(), history: FieldValue.arrayUnion({ status, at: new Date().toISOString(), by: actor.uid, byName: actor.name }) });
   });
+  await audit(actor, "repair_status_changed", "repair", jobId, "تحديث حالة الصيانة إلى " + status);
   return { success: true };
 });
 
@@ -354,7 +356,6 @@ export const setRepairFinancials = call(async request => {
     tx.update(ref, { laborCost, totalCost, due: totalCost - Number(snap.data()!.paid || 0), updatedAt: FieldValue.serverTimestamp(), financialsUpdatedBy: actor.uid });
   });
   await audit(actor, "repair_financials_updated", "repair", jobId, "تحديث أجرة العمل والتكلفة النهائية");
-  await audit(actor, "repair_financials_updated", "repair", jobId, "تحديث أجرة العمل والتكلفة النهائية");
   return { success: true };
 });
 
@@ -382,5 +383,6 @@ export const setEmployeeRole = call(async request => {
   const userRef = db.doc(`users/${uid}`);
   await userRef.set({ role, active: request.data?.active !== false, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid }, { merge: true });
   await getAuth().setCustomUserClaims(uid, { role });
+  await audit(actor, "employee_role_updated", "user", uid, "تعديل دور الموظف إلى " + role);
   return { success: true };
 });
