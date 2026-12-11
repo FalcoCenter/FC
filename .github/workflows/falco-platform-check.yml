@@ -17,3 +17,19 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm run build
+      - name: Validate browser module syntax
+        working-directory: .
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for page in ["owner.html", "shop.html", "track.html"]:
+              html = Path(page).read_text(encoding="utf-8")
+              scripts = re.findall(r'<script type="module">(.*?)</script>', html, re.S)
+              if not scripts:
+                  raise SystemExit(f"No module script found in {page}")
+              Path(f"/tmp/{page}.mjs").write_text("\\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/owner.html.mjs
+          node --check /tmp/shop.html.mjs
+          node --check /tmp/track.html.mjs
