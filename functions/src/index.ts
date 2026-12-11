@@ -268,7 +268,8 @@ export const getOwnerDashboard = call(async request => {
     db.collection("repairJobs").orderBy("createdAt", "desc").limit(500).get(),
     db.collection("products").limit(500).get(),
     db.collection("storeOrders").orderBy("createdAt", "desc").limit(300).get(),
-    db.collection("stockMovements").orderBy("createdAt", "desc").limit(500).get()
+    db.collection("stockMovements").orderBy("createdAt", "desc").limit(500).get(),
+    db.collection("repairParts").orderBy("createdAt", "desc").limit(300).get()
   ]);
   const saleRows: any[] = sales.docs.map(d => ({id:d.id,...d.data()})), jobRows: any[] = jobs.docs.map(d => ({id:d.id,...d.data()})), productRows: any[] = products.docs.map(d => ({id:d.id,...d.data()})), orderRows: any[] = orders.docs.map(d=>({id:d.id,...d.data()}));
   const top = (rows: any[], key: string, valueKey?: string) => {
