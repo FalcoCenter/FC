@@ -263,7 +263,7 @@ export const cancelStoreOrder = call(async request => {
 
 export const getOwnerDashboard = call(async request => {
   await allowed(["owner", "assistant_owner"])(request);
-  const [sales, jobs, products, orders, movements] = await Promise.all([
+  const [sales, jobs, products, orders, movements, repairParts] = await Promise.all([
     db.collection("sales").orderBy("createdAt", "desc").limit(500).get(),
     db.collection("repairJobs").orderBy("createdAt", "desc").limit(500).get(),
     db.collection("products").limit(500).get(),
@@ -284,7 +284,7 @@ export const getOwnerDashboard = call(async request => {
     topDevices: top(jobRows.map(r=>({name:r.deviceType})),"name"),
     topRepairTypes: top(jobRows.map(r=>({name:r.serviceType||r.issueType||r.issue})),"name"),
     recentSales: saleRows.slice(0,30), recentRepairs: jobRows.slice(0,30), products: productRows,
-    recentOrders: orderRows.slice(0,30), recentStockMovements: movements.docs.slice(0,50).map(d=>({id:d.id,...d.data()}))
+    recentOrders: orderRows.slice(0,30), recentStockMovements: movements.docs.slice(0,50).map(d=>({id:d.id,...d.data()})), recentRepairParts: repairParts.docs.slice(0,100).map(d=>({id:d.id,...d.data()}))
   };
 });
 
