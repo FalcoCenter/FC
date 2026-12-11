@@ -1,6 +1,6 @@
-# Falco Center API Contract (Draft v1)
+# Falco Center API Contract (Draft v2)
 
-This contract defines the first backend boundary for the rebuild. It is documentation only: it does not connect to the live spreadsheet or deploy an Apps Script project.
+This contract defines the first backend boundary for the rebuild. It is documentation only: it does not connect to the live spreadsheet or deploy any backend.
 
 ## Principles
 
@@ -26,15 +26,33 @@ Failure:
 
 Do not expose stack traces, spreadsheet IDs, internal notes, or secrets to clients.
 
+## Authentication and authorization
+
+Staff sign in with a username and password. Firebase Authentication Email/Password is the credential provider; the trusted backend maps a normalized username to a reserved internal email alias. The alias is not a contact email. Firebase ID tokens are verified by Firebase Cloud Functions using the Admin SDK.
+
+- Google Sheets never stores passwords, password hashes, reset tokens, or session tokens.
+- Cloud Functions are the public API gateway and enforce account status, permission grants, and record scope on every protected request.
+- The browser never reads or writes staff, finance, audit, or inventory sheets directly.
+- Roles are permission templates. Per-user grants/denials are evaluated server-side; explicit denial wins.
+- See [AUTHENTICATION-DESIGN.md](./AUTHENTICATION-DESIGN.md) for the full account lifecycle and release gates.
+
 ## Initial actions
 
 | Action | Access | Purpose |
 |---|---|---|
 | `public.createServiceRequest` | Public, rate-limited | Create a customer service request |
 | `public.trackServiceRequest` | Public, verification required | Return a safe customer-facing status |
-| `auth.login` | Staff | Establish a staff session |
-| `auth.logout` | Authenticated staff | Revoke the current session |
-| `owner.getDashboard` | Owner / delegated manager | Dashboard aggregates |
+| `auth.login` | Staff, Firebase Auth | Establish a staff session |
+| `auth.logout` | Authenticated staff | Clear the current client session |
+| `owner.getDashboard` | Permission: dashboard.read | Dashboard aggregates |
+| `owner.users.list` | Permission: users.read | List staff accounts |
+| `owner.users.create` | Permission: users.manage | Create staff account |
+| `owner.users.update` | Permission: users.manage | Update staff profile |
+| `owner.users.setActive` | Permission: users.manage | Suspend/reactivate account |
+| `owner.users.issueTemporaryPassword` | Permission: users.manage | Issue one-time temporary password |
+| `owner.permissions.get` | Permission: roles.manage | Read role templates and grants |
+| `owner.permissions.update` | Permission: roles.manage / users.manage | Update grants and denials |
+| `owner.audit.list` | Permission: audit.read | Read security/business audit events |
 | `jobs.list` | Permission: jobs.read | Filter service jobs |
 | `jobs.get` | Permission: jobs.read | Read job details with field-level filtering |
 | `jobs.updateStatus` | Permission: jobs.status.update | Change status and append history |
@@ -69,37 +87,27 @@ Rules:
 - `Products`, `InventoryMovements`: stock master and append-only stock movements.
 - `Sales`, `SaleItems`: sales and line items.
 - `Purchases`, `Expenses`, `Payments`: financial transactions.
-- `Users`, `Roles`, `Permissions`, `UserRoleAssignments`: staff identity and authorization.
+- `Users`, `Roles`, `Permissions`, `UserRoleAssignments`, `UserOverrides`: staff identity and authorization.
 - `Notifications`: delivery queue and notification outcomes.
 - `AuditLog`: append-only security and business activity log.
 - `Settings`: controlled system configuration.
 
-## Authorization model
-
-Roles are templates, not the final authority. The server checks explicit permissions for the authenticated user on every request. Initial role templates:
-
-- Owner: all permissions, including user and system administration.
-- Assistant Owner: only permissions explicitly delegated by Owner.
-- Manager: operational permissions explicitly granted.
-- Sales Employee: assigned sales/customer/inventory permissions.
-- Maintenance Employee: assigned job intake/diagnosis/repair/test permissions.
-
-Hiding a button in the browser is not authorization. Never accept a role or user ID supplied by the browser as proof of identity.
-
 ## Validation and concurrency
 
 - Validate type, length, allowed enum values, required fields, and normalized phone numbers server-side.
-- Use a script lock around operations that allocate sequential job numbers or modify stock balances.
+- Use atomic/serialized allocation for sequential job numbers and stock movements.
 - Use idempotency keys for create-sale, create-job, and payment operations to prevent duplicate submissions.
 - Store timestamps in ISO 8601 UTC and render local time in the UI.
 - Escape user-provided text on output. Protect CSV exports against formula injection.
 
-## Google Sheets implementation notes
+## Initial storage implementation
 
-Sheets can support the first low-volume version, but they are not a relational database. Keep stable IDs, explicit headers, append-only histories, and server-side query functions. Avoid formulas as the only source of business truth. Design repository/service functions so storage can later move to Firestore or PostgreSQL without rewriting the UI.
+Google Sheets is the initial low-volume data store, accessed only by trusted Cloud Functions through the Google Sheets API using server-side credentials. The spreadsheet is shared with the backend service identity only. Apps Script may later handle trusted scheduled automation; it must not expose staff data through unauthenticated public endpoints.
 
-## Not in scope for this draft
+Keep stable IDs, explicit headers, append-only histories, and server-side query functions. Avoid formulas as the only source of business truth. Keep the repository/service boundary so storage can later move to Firestore or PostgreSQL without rewriting the UI.
 
-- Live credentials, deployment URLs, API secrets, or real customer data.
-- A final authentication mechanism. This must be selected and tested before staff endpoints are implemented.
-- Sending WhatsApp/SMS/email. Notifications require a chosen provider and delivery logging.
+## Release boundaries
+
+- No production credentials, deployment URLs, API secrets, or real customer data in source control.
+- Staging Firebase project, staging spreadsheet, and staging backend must be created and tested separately.
+- No production cutover until the Owner explicitly approves it.
