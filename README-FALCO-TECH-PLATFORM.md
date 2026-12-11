@@ -1,0 +1,51 @@
+# Falco Tech / فالكو تيك — Business Platform
+
+## Product identity
+- Website: **Falco Tech — فالكو تيك**
+- Embedded commerce: **Falco Store — متجر فالكو ستور**
+- Promise: **Place you can trust**
+
+## Operating model
+One central Firestore product catalogue and inventory ledger powers:
+1. Falco Store customer orders.
+2. Counter/POS sales.
+3. Repair jobs and technician parts consumption.
+
+A repair part issue is a stock movement linked to the repair job, technician and product. It updates the same product quantity used by store orders and counter sales. Every inventory movement is recorded in `stockMovements`; repair part details are recorded in `repairParts`.
+
+## Collections
+- `users`: active employee account and role (owner, assistant_owner, sales, technician).
+- `products`: shared catalogue, SKU, cost, sale price, quantity, reorder threshold and active flag.
+- `sales`: point-of-sale invoices, line items, collected amount and balance.
+- `storeOrders`: Falco Store orders and customer tracking code.
+- `repairJobs`: device intake, diagnosis, workflow, labor/parts/total costs and status history.
+- `repairParts`: exact spare parts consumed by each repair.
+- `stockMovements`: immutable-style movement ledger for receipts, POS sales, store reservations, repair usage and adjustments.
+- `customers`: customer master data (to be connected in next iteration).
+- `notifications`: customer status and order updates (FCM integration is a later deployment step).
+
+## Security
+- Firebase Authentication supplies identity.
+- App Check is required on every callable function in this initial backend.
+- Callable functions enforce role checks against server-owned `users/{uid}` records.
+- Firestore client rules deny all direct writes and reads except active public catalogue items.
+- Employee roles must only be assigned by the owner through `setEmployeeRole`; bootstrap the first owner account using a trusted Admin SDK environment, never from browser code.
+- Never commit service-account credentials or private API secrets.
+
+## Callable operations implemented in this branch
+- `listStoreProducts`, `placeStoreOrder`
+- `createProduct`, `receiveStock`
+- `createSale`
+- `createRepairJob`, `updateRepairStatus`, `consumeRepairPart`
+- `getOwnerDashboard`
+- `setEmployeeRole`
+
+## Important release gates
+This branch is a backend foundation, not a deployed production system. Before production:
+1. Install dependencies and compile/test Functions.
+2. Add emulator tests for inventory concurrency, insufficient stock, role denial and repair cost accounting.
+3. Wire the website, storefront, customer tracking and owner dashboard to Firebase Auth + App Check + these callables.
+4. Configure Firebase project, billing, App Check site key and deploy permissions.
+5. Bootstrap the first owner securely, verify metrics, then enable App Check enforcement in production.
+6. Implement FCM notifications and order cancellation/return stock compensation workflows.
+7. Do not seed demo data into production.
