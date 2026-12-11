@@ -34,6 +34,11 @@ const money = (v: unknown) => {
 const call = (handler: (request: any) => Promise<any>) => onCall({ enforceAppCheck: true }, handler);
 const nextId = (prefix: string) => prefix + "-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
 
+export const getMyProfile = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "sales", "technician"])(request);
+  return { uid: actor.uid, role: actor.role, displayName: actor.name };
+});
+
 export const listStoreProducts = call(async () => {
   const snap = await db.collection("products").where("active", "==", true).orderBy("name").limit(100).get();
   return { products: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
@@ -237,13 +242,17 @@ export const cancelStoreOrder = call(async request => {
     if (!order.exists) throw new HttpsError("not-found", "طلب المتجر غير موجود.");
     const d = order.data()!;
     if (["تم التسليم", "ملغي"].includes(d.status)) throw new HttpsError("failed-precondition", "الطلب مسلّم أو ملغي بالفعل.");
+    const returns: any[] = [];
     for (const item of d.items || []) {
       const productRef = db.collection("products").doc(item.productId);
       const product = await tx.get(productRef);
       if (!product.exists) throw new HttpsError("not-found", "منتج الطلب لم يعد موجوداً.");
-      tx.update(productRef, { qty: FieldValue.increment(Number(item.qty)), updatedAt: FieldValue.serverTimestamp() });
+      returns.push({ item, productRef });
+    }
+    for (const row of returns) {
+      tx.update(row.productRef, { qty: FieldValue.increment(Number(row.item.qty)), updatedAt: FieldValue.serverTimestamp() });
       const movement = db.collection("stockMovements").doc();
-      tx.create(movement, { productId: item.productId, productName: item.name, type: "store_order_cancel_return", qty: Number(item.qty), unitCost: Number(item.unitCost || 0), referenceType: "store_order", referenceId: orderId, actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
+      tx.create(movement, { productId: row.item.productId, productName: row.item.name, type: "store_order_cancel_return", qty: Number(row.item.qty), unitCost: Number(row.item.unitCost || 0), referenceType: "store_order", referenceId: orderId, actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
     }
     tx.update(orderRef, { status: "ملغي", updatedAt: FieldValue.serverTimestamp(), cancelledBy: actor.uid });
   });
