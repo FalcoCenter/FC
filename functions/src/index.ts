@@ -269,17 +269,17 @@ export const getOwnerDashboard = call(async request => {
     db.collection("stockMovements").orderBy("createdAt", "desc").limit(500).get()
   ]);
   const saleRows = sales.docs.map(d => d.data()), jobRows = jobs.docs.map(d => d.data()), productRows = products.docs.map(d => ({id:d.id,...d.data()})), orderRows = orders.docs.map(d=>d.data());
-  const top = (rows: any[], key: string) => {
+  const top = (rows: any[], key: string, valueKey?: string) => {
     const map = new Map<string, number>();
-    rows.forEach(r => { const k = String(r[key] || "غير محدد"); map.set(k, (map.get(k)||0)+1); });
-    return [...map.entries()].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([name,count])=>({name,count}));
+    rows.forEach(r => { const k = String(r[key] || "غير محدد"); map.set(k, (map.get(k)||0)+(valueKey ? Number(r[valueKey]||0) : 1)); });
+    return [...map.entries()].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([name,count])=>({name,count,units:count}));
   };
   const salesTotal = saleRows.reduce((s,r)=>s+Number(r.total||0),0);
   const partsCost = jobRows.reduce((s,r)=>s+Number(r.partsCost||0),0);
   return {
     kpis: { salesCount: saleRows.length, salesTotal, collected: saleRows.reduce((s,r)=>s+Number(r.paid||0),0), repairCount: jobRows.length, openRepairs: jobRows.filter(r=>!["تم التسليم","ملغي"].includes(r.status)).length, partsCost, storeOrders: orderRows.length, lowStock: productRows.filter(p=>Number(p.qty||0)<=Number(p.minQty||0)).length },
-    topProducts: top(saleRows.flatMap(r=>r.items||[]).map(i=>({name:i.name,qty:i.qty})),"name").map(x=>({ ...x, units: saleRows.flatMap(r=>r.items||[]).filter(i=>i.name===x.name).reduce((s,i)=>s+Number(i.qty||0),0) })),
-    topDevices: top(jobRows.map(r=>({name:r.deviceType+" "+r.brand+" "+r.model})),"name"),
+    topProducts: top(saleRows.flatMap(r=>r.items||[]).map(i=>({name:i.name,qty:i.qty})),"name","qty"),
+    topDevices: top(jobRows.map(r=>({name:r.deviceType})),"name"),
     topRepairTypes: top(jobRows.map(r=>({name:r.serviceType||r.issueType||r.issue})),"name"),
     recentSales: saleRows.slice(0,30), recentRepairs: jobRows.slice(0,30), products: productRows,
     recentOrders: orderRows.slice(0,30), recentStockMovements: movements.docs.slice(0,50).map(d=>({id:d.id,...d.data()}))
