@@ -182,7 +182,7 @@ export const createSale = call(async request => {
     }
     tx.create(saleRef, { source: "pos", items: normalized.map(({ref, ...v}) => v), total, paid, due: total-paid, customerName: cleanText(request.data?.customerName, 150), customerPhone: cleanText(request.data?.customerPhone, 30), employeeUid: actor.uid, employeeName: actor.name, createdAt: FieldValue.serverTimestamp() });
   });
-  await audit(actor, "sale_created", "sale", saleRef.id, "تسجيل فاتورة بيع بقيمة " + total);
+  await audit(actor, "sale_created", "sale", saleRef.id, "تسجيل فاتورة بيع بقيمة " + saleTotal);
   return { saleId: saleRef.id };
 });
 
