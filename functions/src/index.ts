@@ -41,7 +41,7 @@ export const getMyProfile = call(async request => {
 
 export const listStoreProducts = call(async () => {
   const snap = await db.collection("products").where("active", "==", true).orderBy("name").limit(100).get();
-  return { products: snap.docs.map(d => ({ id: d.id, ...d.data() })) };
+  return { products: snap.docs.map(d => { const p = d.data(); return { id: d.id, name: p.name, sku: p.sku, category: p.category, description: p.description, price: p.price, qty: p.qty, active: p.active }; }) };
 });
 
 export const createProduct = call(async request => {
@@ -222,7 +222,7 @@ export const trackStoreOrder = call(async request => {
   const snap = await db.collection("storeOrders").where("trackingCode", "==", code).where("phone", "==", phone).limit(1).get();
   if (snap.empty) throw new HttpsError("not-found", "لم نعثر على الطلب بهذه البيانات.");
   const d = snap.docs[0].data();
-  return { status: d.status, statusHistory: d.statusHistory || [], createdAt: d.createdAt?.toDate?.()?.toISOString?.() || null, items: d.items, total: d.total };
+  return { status: d.status, statusHistory: (d.statusHistory || []).map((h: any) => ({ status: h.status, at: h.at })), createdAt: d.createdAt?.toDate?.()?.toISOString?.() || null, items: (d.items || []).map((i: any) => ({ name: i.name, qty: i.qty, unitPrice: i.unitPrice })), total: d.total };
 });
 
 export const trackRepairJob = call(async request => {
@@ -231,7 +231,7 @@ export const trackRepairJob = call(async request => {
   const snap = await db.collection("repairJobs").doc(jobId).get();
   if (!snap.exists || snap.data()!.phone !== phone) throw new HttpsError("not-found", "لم نعثر على طلب الصيانة بهذه البيانات.");
   const d = snap.data()!;
-  return { jobNumber: d.jobNumber, deviceType: d.deviceType, model: d.model, status: d.status, history: d.history || [] };
+  return { jobNumber: d.jobNumber, deviceType: d.deviceType, model: d.model, status: d.status, history: (d.history || []).map((h: any) => ({ status: h.status, at: h.at })) };
 });
 
 export const setStoreOrderStatus = call(async request => {
@@ -258,7 +258,7 @@ export const fulfillStoreOrder = call(async request => {
     const order = await tx.get(orderRef);
     if (!order.exists) throw new HttpsError("not-found", "طلب المتجر غير موجود.");
     const d = order.data()!;
-    if (!["جديد", "قيد التجهيز", "جاهز للشحن", "تم الشحن"].includes(d.status)) throw new HttpsError("failed-precondition", "لا يمكن تسليم هذا الطلب في حالته الحالية.");
+    if (!["جاهز للشحن", "تم الشحن"].includes(d.status)) throw new HttpsError("failed-precondition", "يجب تجهيز الطلب وجعله جاهزاً للشحن قبل التسليم.");
     const paid = money(request.data?.paid ?? 0);
     if (paid > Number(d.total)) throw new HttpsError("invalid-argument", "المبلغ المدفوع أكبر من إجمالي الطلب.");
     tx.update(orderRef, { status: "تم التسليم", statusHistory: FieldValue.arrayUnion({ status: "تم التسليم", at: new Date().toISOString(), by: actor.uid, byName: actor.name }), updatedAt: FieldValue.serverTimestamp(), fulfilledBy: actor.uid });
