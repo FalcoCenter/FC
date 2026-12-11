@@ -222,6 +222,21 @@ export const trackRepairJob = call(async request => {
   return { jobNumber: d.jobNumber, deviceType: d.deviceType, model: d.model, status: d.status, history: d.history || [] };
 });
 
+export const setStoreOrderStatus = call(async request => {
+  const actor = await allowed(["owner", "assistant_owner", "sales"])(request);
+  const orderId = cleanText(request.data?.orderId, 120), status = cleanText(request.data?.status, 60);
+  if (!["قيد التجهيز", "جاهز للشحن", "تم الشحن"].includes(status)) throw new HttpsError("invalid-argument", "حالة طلب غير صالحة.");
+  const ref = db.collection("storeOrders").doc(orderId);
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "طلب المتجر غير موجود.");
+    const current = snap.data()!.status;
+    if (["تم التسليم", "ملغي"].includes(current)) throw new HttpsError("failed-precondition", "الطلب مغلق بالفعل.");
+    tx.update(ref, { status, updatedAt: FieldValue.serverTimestamp(), statusHistory: FieldValue.arrayUnion({ status, at: new Date().toISOString(), by: actor.uid, byName: actor.name }) });
+  });
+  return { success: true };
+});
+
 export const fulfillStoreOrder = call(async request => {
   const actor = await allowed(["owner", "assistant_owner", "sales"])(request);
   const orderId = cleanText(request.data?.orderId, 120), orderRef = db.collection("storeOrders").doc(orderId);
@@ -230,7 +245,7 @@ export const fulfillStoreOrder = call(async request => {
     const order = await tx.get(orderRef);
     if (!order.exists) throw new HttpsError("not-found", "طلب المتجر غير موجود.");
     const d = order.data()!;
-    if (d.status !== "جديد" && d.status !== "قيد التجهيز") throw new HttpsError("failed-precondition", "لا يمكن تسليم هذا الطلب في حالته الحالية.");
+    if (!["جديد", "قيد التجهيز", "جاهز للشحن", "تم الشحن"].includes(d.status)) throw new HttpsError("failed-precondition", "لا يمكن تسليم هذا الطلب في حالته الحالية.");
     const paid = money(request.data?.paid ?? 0);
     if (paid > Number(d.total)) throw new HttpsError("invalid-argument", "المبلغ المدفوع أكبر من إجمالي الطلب.");
     tx.update(orderRef, { status: "تم التسليم", updatedAt: FieldValue.serverTimestamp(), fulfilledBy: actor.uid });
