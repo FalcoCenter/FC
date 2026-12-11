@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All business data is accessed through trusted Cloud Functions.
+    // Clients cannot read or write employee records or operational data directly.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
