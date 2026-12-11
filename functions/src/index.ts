@@ -3,6 +3,7 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { setGlobalOptions } from "firebase-functions/v2";
+import { quantity, money, weightedAverageCost, canAdvanceRepairStatus, canAdvanceStoreOrderStatus } from "./domain";
 
 // Firebase Functions backend for Falco Tech business operations.
 initializeApp();
@@ -22,20 +23,10 @@ const allowed = (roles: Role[]) => async (request: any): Promise<Ctx> => {
   return { uid: request.auth.uid, role, name: String(user.displayName || "") };
 };
 const cleanText = (v: unknown, max = 180) => String(v ?? "").trim().slice(0, max);
-const quantity = (v: unknown) => {
-  const n = Number(v);
-  if (!Number.isSafeInteger(n) || n <= 0) throw new HttpsError("invalid-argument", "الكمية يجب أن تكون عددًا صحيحًا أكبر من صفر.");
-  return n;
-};
 const positive = (v: unknown) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) throw new HttpsError("invalid-argument", "القيمة يجب أن تكون أكبر من صفر.");
   return n;
-};
-const money = (v: unknown) => {
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < 0) throw new HttpsError("invalid-argument", "قيمة مالية غير صحيحة.");
-  return Math.round(n * 100) / 100;
 };
 const call = (handler: (request: any) => Promise<any>) => onCall({ enforceAppCheck: true }, handler);
 const nextId = (prefix: string) => prefix + "-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -83,7 +74,7 @@ export const receiveStock = call(async request => {
     const p = await tx.get(ref);
     if (!p.exists) throw new HttpsError("not-found", "المنتج غير موجود.");
     const oldQty = Number(p.data()!.qty || 0), oldCost = Number(p.data()!.cost || 0);
-    const weightedCost = oldQty + qty > 0 ? ((oldQty * oldCost) + (qty * unitCost)) / (oldQty + qty) : unitCost;
+    const weightedCost = weightedAverageCost(oldQty, oldCost, qty, unitCost);
     tx.update(ref, { qty: FieldValue.increment(qty), cost: Math.round(weightedCost * 100) / 100, updatedAt: FieldValue.serverTimestamp() });
     const movement = db.collection("stockMovements").doc();
     tx.create(movement, { productId, productName: p.data()!.name, type: "purchase_in", qty, unitCost, referenceType: "stock_receipt", referenceId: cleanText(request.data?.reference, 100), actorUid: actor.uid, actorName: actor.name, createdAt: FieldValue.serverTimestamp() });
@@ -122,6 +113,7 @@ export const updateRepairStatus = call(async request => {
     const job = await tx.get(ref);
     if (!job.exists) throw new HttpsError("not-found", "طلب الصيانة غير موجود.");
     if (actor.role === "technician" && job.data()!.assignedTechnicianUid !== actor.uid) throw new HttpsError("permission-denied", "الطلب غير مسند إليك.");
+    if (!canAdvanceRepairStatus(String(job.data()!.status), status)) throw new HttpsError("failed-precondition", "انتقال حالة الصيانة غير مسموح.");
     tx.update(ref, { status, updatedAt: FieldValue.serverTimestamp(), history: FieldValue.arrayUnion({ status, at: new Date().toISOString(), by: actor.uid, byName: actor.name }) });
   });
   return { success: true };
@@ -139,6 +131,7 @@ export const consumeRepairPart = call(async request => {
     const [job, product] = await Promise.all([tx.get(jobRef), tx.get(productRef)]);
     if (!job.exists || !product.exists) throw new HttpsError("not-found", "طلب الصيانة أو قطعة الغيار غير موجودة.");
     if (actor.role === "technician" && job.data()!.assignedTechnicianUid !== actor.uid) throw new HttpsError("permission-denied", "لا يمكنك الصرف لهذا الطلب.");
+    if (["تم التسليم", "ملغي"].includes(String(job.data()!.status))) throw new HttpsError("failed-precondition", "لا يمكن صرف قطع غيار لطلب مغلق.");
     const p = product.data()!;
     if (Number(p.qty) < qty) throw new HttpsError("failed-precondition", "الكمية المتاحة لا تكفي.");
     const unitCost = money(p.cost ?? 0);
@@ -170,7 +163,7 @@ export const createSale = call(async request => {
       if (!p.exists || p.data()!.active !== true) throw new HttpsError("not-found", "منتج غير متاح.");
       const product = p.data()!;
       if (Number(product.qty) < qty) throw new HttpsError("failed-precondition", "المخزون غير كافٍ للمنتج: " + product.name);
-      const unitPrice = money(item.unitPrice ?? product.price), unitCost = money(product.cost ?? 0);
+      const unitPrice = money(product.price), unitCost = money(product.cost ?? 0);
       total += unitPrice * qty;
       normalized.push({ ref, productId, name: product.name, sku: product.sku, qty, unitPrice, unitCost });
     }
@@ -248,7 +241,7 @@ export const setStoreOrderStatus = call(async request => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError("not-found", "طلب المتجر غير موجود.");
     const current = snap.data()!.status;
-    if (["تم التسليم", "ملغي"].includes(current)) throw new HttpsError("failed-precondition", "الطلب مغلق بالفعل.");
+    if (!canAdvanceStoreOrderStatus(String(current), status)) throw new HttpsError("failed-precondition", "انتقال حالة طلب المتجر غير مسموح.");
     tx.update(ref, { status, updatedAt: FieldValue.serverTimestamp(), statusHistory: FieldValue.arrayUnion({ status, at: new Date().toISOString(), by: actor.uid, byName: actor.name }) });
   });
   await audit(actor, "store_order_status_changed", "store_order", orderId, "تحديث حالة طلب المتجر إلى " + status);
@@ -356,8 +349,11 @@ export const setRepairFinancials = call(async request => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new HttpsError("not-found", "طلب الصيانة غير موجود.");
     const partsCost = Number(snap.data()!.partsCost || 0);
-    tx.update(ref, { laborCost, totalCost: partsCost + laborCost, updatedAt: FieldValue.serverTimestamp(), financialsUpdatedBy: actor.uid });
+    const totalCost = partsCost + laborCost;
+    if (Number(snap.data()!.paid || 0) > totalCost) throw new HttpsError("failed-precondition", "التكلفة الجديدة أقل من المبالغ المحصلة بالفعل.");
+    tx.update(ref, { laborCost, totalCost, due: totalCost - Number(snap.data()!.paid || 0), updatedAt: FieldValue.serverTimestamp(), financialsUpdatedBy: actor.uid });
   });
+  await audit(actor, "repair_financials_updated", "repair", jobId, "تحديث أجرة العمل والتكلفة النهائية");
   await audit(actor, "repair_financials_updated", "repair", jobId, "تحديث أجرة العمل والتكلفة النهائية");
   return { success: true };
 });
