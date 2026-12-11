@@ -22,7 +22,12 @@ const allowed = (roles: Role[]) => async (request: any): Promise<Ctx> => {
   return { uid: request.auth.uid, role, name: String(user.displayName || "") };
 };
 const cleanText = (v: unknown, max = 180) => String(v ?? "").trim().slice(0, max);
-const quantity = (v: unknown) => {\n  const n = Number(v);\n  if (!Number.isSafeInteger(n) || n <= 0) throw new HttpsError("invalid-argument", "الكمية يجب أن تكون عددًا صحيحًا أكبر من صفر.");\n  return n;\n};\nconst positive = (v: unknown) => {
+const quantity = (v: unknown) => {
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n <= 0) throw new HttpsError("invalid-argument", "الكمية يجب أن تكون عددًا صحيحًا أكبر من صفر.");
+  return n;
+};
+const positive = (v: unknown) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) throw new HttpsError("invalid-argument", "القيمة يجب أن تكون أكبر من صفر.");
   return n;
@@ -145,7 +150,8 @@ export const consumeRepairPart = call(async request => {
 export const createSale = call(async request => {
   const actor = await allowed(["owner", "assistant_owner", "sales"])(request);
   const items = Array.isArray(request.data?.items) ? request.data.items : [];
-  if (!items.length || items.length > 50) throw new HttpsError("invalid-argument", "أضف منتجات صحيحة للبيع.");\n  if (new Set(items.map((x: any) => cleanText(x.productId, 120))).size !== items.length) throw new HttpsError("invalid-argument", "لا تكرر المنتج في نفس الفاتورة.");
+  if (!items.length || items.length > 50) throw new HttpsError("invalid-argument", "أضف منتجات صحيحة للبيع.");
+  if (new Set(items.map((x: any) => cleanText(x.productId, 120))).size !== items.length) throw new HttpsError("invalid-argument", "لا تكرر المنتج في نفس الفاتورة.");
   const saleRef = db.collection("sales").doc(nextId("SALE"));
   await db.runTransaction(async tx => {
     let total = 0;
@@ -177,7 +183,8 @@ export const placeStoreOrder = call(async request => {
   const data = request.data || {};
   const items = Array.isArray(data.items) ? data.items : [];
   const customerName = cleanText(data.customerName), phone = cleanText(data.phone, 30), address = cleanText(data.address, 500);
-  if (!customerName || !phone || !items.length || items.length > 30) throw new HttpsError("invalid-argument", "بيانات الطلب غير مكتملة.");\n  if (new Set(items.map((x: any) => cleanText(x.productId, 120))).size !== items.length) throw new HttpsError("invalid-argument", "لا تكرر المنتج في نفس الطلب.");
+  if (!customerName || !phone || !items.length || items.length > 30) throw new HttpsError("invalid-argument", "بيانات الطلب غير مكتملة.");
+  if (new Set(items.map((x: any) => cleanText(x.productId, 120))).size !== items.length) throw new HttpsError("invalid-argument", "لا تكرر المنتج في نفس الطلب.");
   const orderRef = db.collection("storeOrders").doc(nextId("ORD"));
   const trackingCode = Math.random().toString(36).slice(2, 10).toUpperCase();
   await db.runTransaction(async tx => {
